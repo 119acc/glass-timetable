@@ -4,9 +4,11 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.glass.timetable.data.AppPreferences
 import com.glass.timetable.data.BackupPayload
 import com.glass.timetable.data.CourseRepository
 import com.glass.timetable.data.IcsExporter
+import com.glass.timetable.widget.TimetableWidget
 import com.glass.timetable.data.entity.Assignment
 import com.glass.timetable.data.entity.Course
 import com.glass.timetable.data.entity.Exam
@@ -51,19 +53,33 @@ class TimetableViewModel(app: Application, private val repository: CourseReposit
     private val _status = MutableStateFlow<String?>(null)
     val status: StateFlow<String?> = _status
 
+    val accent: StateFlow<String> = AppPreferences.accent
+    val glassAlpha: StateFlow<Float> = AppPreferences.glassAlpha
+
     init {
+        AppPreferences.init(getApplication())
         viewModelScope.launch { repository.seedPeriodsIfEmpty() }
+    }
+
+    fun setAccent(hex: String) = AppPreferences.setAccent(hex)
+
+    fun setGlassAlpha(alpha: Float) = AppPreferences.setGlassAlpha(alpha)
+
+    private fun refreshWidget() = viewModelScope.launch {
+        TimetableWidget().refresh(getApplication())
     }
 
     fun save(course: Course) = viewModelScope.launch {
         val id = repository.save(course)
         val saved = course.copy(id = id)
         ReminderScheduler.scheduleReminder(getApplication(), saved)
+        refreshWidget()
     }
 
     fun delete(course: Course) = viewModelScope.launch {
         ReminderScheduler.cancelReminder(getApplication(), course)
         repository.delete(course)
+        refreshWidget()
     }
 
     fun saveSemester(semester: Semester) = viewModelScope.launch {
