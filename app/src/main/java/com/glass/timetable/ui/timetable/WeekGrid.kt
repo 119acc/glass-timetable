@@ -1,0 +1,155 @@
+package com.glass.timetable.ui.timetable
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.glass.timetable.data.WeekUtils
+import com.glass.timetable.data.entity.Course
+import com.glass.timetable.data.entity.Period
+import ui.feice.mochi.effect.glass.MochiGlassSurface
+import ui.feice.mochi.theme.MochiTheme
+import ui.feice.mochi.theme.MochiGlass
+import kotlin.math.max
+
+private val labelWidth = 34.dp
+private val cellHeight = 58.dp
+private val headerHeight = 34.dp
+
+@Composable
+fun WeekGrid(
+    courses: List<Course>,
+    periods: List<Period>,
+    week: Int,
+    semesterStart: Long,
+    onCellClick: (weekday: Int, period: Int) -> Unit,
+    onCourseClick: (Course) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val maxPeriod = max(
+        periods.maxOfOrNull { it.number } ?: 10,
+        courses.maxOfOrNull { it.endPeriod } ?: 10
+    ).coerceAtLeast(1)
+    val visible = courses.filter { it.occursInWeek(week) }
+    val gridHeight = headerHeight + cellHeight * maxPeriod
+
+    BoxWithConstraints(modifier.fillMaxWidth().height(gridHeight)) {
+        val cellWidth = (maxWidth - labelWidth) / 7
+        // 空单元格（接收点击）
+        for (wd in 1..7) {
+            for (p in 1..maxPeriod) {
+                Box(
+                    Modifier
+                        .offset(x = labelWidth + cellWidth * (wd - 1), y = headerHeight + cellHeight * (p - 1))
+                        .size(cellWidth, cellHeight)
+                        .clickable { onCellClick(wd, p) }
+                )
+            }
+        }
+        // 节次时间标签
+        periods.take(maxPeriod).forEach { pd ->
+            Text(
+                pd.number.toString(),
+                Modifier.offset(x = 4.dp, y = headerHeight + cellHeight * (pd.number - 1) + 4.dp).width(labelWidth - 8.dp),
+                color = MochiTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.sp,
+            )
+            Text(
+                pd.startTime,
+                Modifier.offset(x = 4.dp, y = headerHeight + cellHeight * (pd.number - 1) + 20.dp).width(labelWidth - 8.dp),
+                color = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                fontSize = 9.sp,
+            )
+        }
+        // 星期表头
+        for (wd in 1..7) {
+            val dayMillis = WeekUtils.weekMonday(semesterStart, week) + (wd - 1).toLong() * 86400_000
+            Text(
+                WeekUtils.dayName(wd),
+                Modifier.offset(x = labelWidth + cellWidth * (wd - 1), y = 2.dp).width(cellWidth),
+                color = MochiTheme.colorScheme.onSurface,
+                fontSize = 12.sp, fontWeight = FontWeight.Medium,
+            )
+            Text(
+                dayOfMonth(dayMillis),
+                Modifier.offset(x = labelWidth + cellWidth * (wd - 1), y = 18.dp).width(cellWidth),
+                color = MochiTheme.colorScheme.onSurfaceVariant,
+                fontSize = 10.sp,
+            )
+        }
+        // 课程卡片
+        visible.forEach { c ->
+            CourseCard(
+                course = c,
+                x = labelWidth + cellWidth * (c.weekday - 1),
+                y = headerHeight + cellHeight * (c.startPeriod - 1),
+                w = cellWidth,
+                h = cellHeight * c.span,
+                onClick = { onCourseClick(c) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun CourseCard(course: Course, x: androidx.compose.ui.unit.Dp, y: androidx.compose.ui.unit.Dp, w: androidx.compose.ui.unit.Dp, h: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+    val tint = if (course.color != 0) Color(course.color) else MochiTheme.colorScheme.primary
+    Box(Modifier.offset(x, y).size(w - 2.dp, h - 2.dp).padding(1.dp)) {
+        MochiGlassSurface(
+            modifier = Modifier.fillMaxWidth().height(h - 2.dp).clickable(onClick = onClick),
+            cornerRadius = 14.dp,
+            material = MochiGlass(tint = tint.copy(alpha = 0.55f), adaptive = false),
+        ) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(tint.copy(alpha = 0.20f))
+            )
+            Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
+                Text(
+                    course.name,
+                    color = MochiTheme.colorScheme.onSurface,
+                    fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = if (course.span >= 2) 2 else 1,
+                )
+                if (course.span >= 2) {
+                    Text(
+                        course.classroom,
+                        Modifier.offset(y = 30.dp),
+                        color = MochiTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 9.sp, maxLines = 1,
+                    )
+                    if (course.span >= 3) {
+                        Text(
+                            course.teacher,
+                            Modifier.offset(y = 44.dp),
+                            color = MochiTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 9.sp, maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun dayOfMonth(millis: Long): String {
+    val c = java.util.Calendar.getInstance().apply { timeInMillis = millis }
+    return (c.get(java.util.Calendar.MONTH) + 1).toString() + "/" + c.get(java.util.Calendar.DAY_OF_MONTH)
+}
