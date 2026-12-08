@@ -17,4 +17,10 @@ interface PeriodDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun seed(periods: List<Period>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(period: Period): Long
+
+    @Query("DELETE FROM periods WHERE id = :id")
+    suspend fun deleteById(id: Long)
 }

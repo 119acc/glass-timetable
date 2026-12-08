@@ -5,6 +5,7 @@ import com.glass.timetable.data.dao.CourseDao
 import com.glass.timetable.data.dao.PeriodDao
 import com.glass.timetable.data.dao.SemesterDao
 import com.glass.timetable.data.entity.Course
+import com.glass.timetable.data.entity.Period
 import com.glass.timetable.data.entity.Semester
 import kotlinx.coroutines.flow.Flow
 
@@ -33,6 +34,12 @@ class CourseRepository(
     fun observeSemester(): Flow<Semester?> = semesterDao.observeCurrent()
 
     suspend fun saveSemester(semester: Semester): Long = semesterDao.upsert(semester)
+
+    fun observePeriods(): Flow<List<Period>> = periodDao.observePeriods()
+
+    suspend fun savePeriod(period: Period): Long = periodDao.upsert(period)
+
+    suspend fun deletePeriod(id: Long) = periodDao.deleteById(id)
 
     suspend fun replaceAllCourses(courses: List<Course>) {
         courseDao.clearAll()

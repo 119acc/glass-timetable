@@ -1,0 +1,143 @@
+package com.glass.timetable.ui.screen
+
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.glass.timetable.data.entity.Period
+import com.glass.timetable.data.entity.Semester
+import com.glass.timetable.ui.viewmodel.TimetableViewModel
+
+/** Bottom sheet for semester settings, period schedule, backup/restore and ICS export. */
+@Composable
+fun SettingsSheet(viewModel: TimetableViewModel, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val semester by viewModel.semester.collectAsStateWithLifecycle()
+    val periods by viewModel.periods.collectAsStateWithLifecycle()
+    val backupJson by viewModel.backupJson.collectAsStateWithLifecycle()
+    val icsText by viewModel.icsText.collectAsStateWithLifecycle()
+    val status by viewModel.status.collectAsStateWithLifecycle()
+
+    var name by remember { mutableStateOf(semester?.name ?: "本学期") }
+    var startDate by remember { mutableStateOf(semester?.startDate ?: "2026-09-01") }
+    var totalWeeks by remember { mutableStateOf((semester?.totalWeeks ?: 16).toString()) }
+    var backupText by remember { mutableStateOf("") }
+
+    LaunchedEffect(backupJson) {
+        val json = backupJson
+        if (!json.isNullOrBlank()) {
+            shareText(context, json, "application/json", "课表备份 JSON")
+            viewModel.consumeBackup()
+        }
+    }
+    LaunchedEffect(icsText) {
+        val ics = icsText
+        if (!ics.isNullOrBlank()) {
+            shareText(context, ics, "text/calendar", "课表日历 ICS")
+            viewModel.consumeIcs()
+        }
+    }
+
+    Column(
+        Modifier.fillMaxWidth().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("学期设置", style = MaterialTheme.typography.titleLarge)
+
+        OutlinedTextField(name, { name = it }, label = { Text("学期名称") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(startDate, { startDate = it }, label = { Text("开学日期 yyyy-MM-dd") },
+            singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(totalWeeks, { totalWeeks = it }, label = { Text("教学周数") },
+            singleLine = true, modifier = Modifier.fillMaxWidth())
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                viewModel.saveSemester(Semester(
+                    id = semester?.id ?: 0, name = name.trim(), startDate = startDate.trim(),
+                    totalWeeks = totalWeeks.toIntOrNull() ?: 16, currentWeek = semester?.currentWeek ?: 1
+                ))
+            }) { Text("保存学期") }
+            Button(onClick = { viewModel.buildBackupJson() }) { Text("分享备份") }
+            Button(onClick = { viewModel.exportIcs() }) { Text("分享 ICS") }
+        }
+
+        Spacer(Modifier.height(4.dp))
+        Text("作息节次", style = MaterialTheme.typography.titleMedium)
+        periods.forEach { period ->
+            PeriodRow(
+                period = period,
+                onSave = { viewModel.savePeriod(it) },
+                onDelete = { viewModel.deletePeriod(period.id) }
+            )
+        }
+        TextButton(onClick = {
+            val nextIndex = periods.size + 1
+            viewModel.savePeriod(
+                Period(
+                    index = nextIndex, name = "第${nextIndex}节",
+                    startTime = "08:00", endTime = "08:45"
+                )
+            )
+        }) { Text("＋ 添加节次") }
+
+        Spacer(Modifier.height(4.dp))
+        OutlinedTextField(backupText, { backupText = it }, label = { Text("粘贴备份 JSON 恢复") },
+            modifier = Modifier.fillMaxWidth())
+        Button(onClick = { viewModel.restoreBackup(backupText) }) { Text("恢复备份") }
+
+        status?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        }
+    }
+}
+
+@Composable
+private fun PeriodRow(
+    period: Period,
+    onSave: (Period) -> Unit,
+    onDelete: () -> Unit
+) {
+    var start by remember(period.id) { mutableStateOf(period.startTime) }
+    var end by remember(period.id) { mutableStateOf(period.endTime) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            start, { start = it; onSave(period.copy(startTime = it)) },
+            label = { Text("开始") }, singleLine = true, modifier = Modifier.weight(1f)
+        )
+        OutlinedTextField(
+            end, { end = it; onSave(period.copy(endTime = it)) },
+            label = { Text("结束") }, singleLine = true, modifier = Modifier.weight(1f)
+        )
+        TextButton(onClick = onDelete) { Text("删除") }
+    }
+}
+
+private fun shareText(context: Context, text: String, mime: String, subject: String) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = mime
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    context.startActivity(Intent.createChooser(intent, subject))
+}
