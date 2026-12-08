@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.glass.timetable.data.AcademicParser
 import com.glass.timetable.data.AppPreferences
 import com.glass.timetable.data.BackupPayload
 import com.glass.timetable.data.CalendarWriter
@@ -144,6 +145,21 @@ class TimetableViewModel(app: Application, private val repository: CourseReposit
             imported++
         }
         _status.value = if (imported > 0) "CSV 导入 $imported 门课程" else "CSV 没有可导入的课程"
+    }
+
+    /** Import courses from a copied academic-system HTML timetable table. */
+    fun importAcademic(text: String) = viewModelScope.launch {
+        val parsed = AcademicParser.parse(text)
+        parsed.forEach { course ->
+            val id = repository.save(course)
+            ReminderScheduler.scheduleReminder(getApplication(), course.copy(id = id))
+        }
+        refreshWidget()
+        _status.value = if (parsed.isNotEmpty()) {
+            "教务表格导入 ${parsed.size} 门课程"
+        } else {
+            "未能识别课程，请检查粘贴内容（需含星期表头和节次行）"
+        }
     }
 
     private fun currentPayloadJson(): String {
