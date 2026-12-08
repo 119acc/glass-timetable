@@ -38,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glass.timetable.data.entity.Course
 import com.glass.timetable.ui.viewmodel.TimetableViewModel
 
@@ -48,9 +47,7 @@ private val periods = (1..8).toList()
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun TimetableScreen(
-    viewModel: TimetableViewModel = viewModel(factory = TimetableViewModel.Factory(
-        viewModel<androidx.lifecycle.AndroidViewModel>().getApplication()
-    ))
+    viewModel: TimetableViewModel
 ) {
     var nav by remember { mutableIntStateOf(0) }
 
@@ -90,6 +87,7 @@ fun TimetableScreen(
 @Composable
 private fun TimetableBody(viewModel: TimetableViewModel, modifier: Modifier) {
     val courses by viewModel.courses.collectAsStateWithLifecycle()
+    val glassAlpha by viewModel.glassAlpha.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<Course?>(null) }
     var showSheet by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -122,7 +120,7 @@ private fun TimetableBody(viewModel: TimetableViewModel, modifier: Modifier) {
         }
 
         if (tab == 0) {
-            WeekGrid(courses = courses, onEdit = { editing = it; showSheet = true },
+            WeekGrid(courses = courses, alpha = glassAlpha, onEdit = { editing = it; showSheet = true },
                 onDelete = { viewModel.delete(it) })
         } else {
             TodayScreen(courses = courses, modifier = Modifier.fillMaxSize())
@@ -158,6 +156,7 @@ private fun TimetableBody(viewModel: TimetableViewModel, modifier: Modifier) {
 @Composable
 private fun WeekGrid(
     courses: List<Course>,
+    alpha: Float,
     onEdit: (Course) -> Unit,
     onDelete: (Course) -> Unit
 ) {
@@ -194,6 +193,7 @@ private fun WeekGrid(
                         if (course != null) {
                             GlassCourseCard(
                                 course = course,
+                                alpha = alpha,
                                 onClick = { onEdit(course) },
                                 onLongClick = { onDelete(course) }
                             )
@@ -209,6 +209,7 @@ private fun WeekGrid(
 @Composable
 private fun GlassCourseCard(
     course: Course,
+    alpha: Float,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -221,7 +222,7 @@ private fun GlassCourseCard(
         colors = CardDefaults.cardColors(
             containerColor = runCatching { Color(android.graphics.Color.parseColor(course.colorHex)) }
                 .getOrDefault(Color(0xFF6C8CFF))
-                .copy(alpha = 0.28f)
+                .copy(alpha = alpha)
         )
     ) {
         Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.Center) {
