@@ -2,16 +2,22 @@ package com.glass.timetable.ui.screen
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,11 +27,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glass.timetable.data.entity.Period
 import com.glass.timetable.data.entity.Semester
 import com.glass.timetable.ui.viewmodel.TimetableViewModel
+
+private val accentPresets = listOf(
+    "#6C8CFF", "#8FD3FF", "#B79CFF", "#FF9FB2", "#7BD8A8", "#FFC47E"
+)
 
 /** Bottom sheet for semester settings, period schedule, backup/restore and ICS export. */
 @Composable
@@ -36,6 +48,8 @@ fun SettingsSheet(viewModel: TimetableViewModel, onDismiss: () -> Unit) {
     val backupJson by viewModel.backupJson.collectAsStateWithLifecycle()
     val icsText by viewModel.icsText.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
+    val accent by viewModel.accent.collectAsStateWithLifecycle()
+    val glassAlpha by viewModel.glassAlpha.collectAsStateWithLifecycle()
 
     var name by remember { mutableStateOf(semester?.name ?: "本学期") }
     var startDate by remember { mutableStateOf(semester?.startDate ?: "2026-09-01") }
@@ -81,6 +95,31 @@ fun SettingsSheet(viewModel: TimetableViewModel, onDismiss: () -> Unit) {
             Button(onClick = { viewModel.buildBackupJson() }) { Text("分享备份") }
             Button(onClick = { viewModel.exportIcs() }) { Text("分享 ICS") }
         }
+
+        Spacer(Modifier.height(4.dp))
+        Text("外观", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            accentPresets.forEach { hex ->
+                val swatch = runCatching { Color(android.graphics.Color.parseColor(hex)) }
+                    .getOrDefault(Color(0xFF6C8CFF))
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .background(swatch, CircleShape)
+                        .clickable { viewModel.setAccent(hex) }
+                )
+            }
+        }
+        Text(
+            "玻璃透明度 ${String.format("%.2f", glassAlpha)}",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
+        )
+        Slider(
+            value = glassAlpha,
+            onValueChange = { viewModel.setGlassAlpha(it) },
+            valueRange = 0.1f..0.6f
+        )
 
         Spacer(Modifier.height(4.dp))
         Text("作息节次", style = MaterialTheme.typography.titleMedium)
