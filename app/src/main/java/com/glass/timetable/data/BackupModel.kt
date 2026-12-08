@@ -1,16 +1,20 @@
 package com.glass.timetable.data
 
+import com.glass.timetable.data.entity.Assignment
 import com.glass.timetable.data.entity.Course
+import com.glass.timetable.data.entity.Exam
 import com.glass.timetable.data.entity.Period
 import com.glass.timetable.data.entity.Semester
 import kotlinx.serialization.Serializable
 
-/** JSON backup envelope: courses, period schedule and semester settings. */
+/** JSON backup envelope: courses, period schedule, assignments, exams and semester settings. */
 @Serializable
 data class BackupPayload(
     val version: Int = 1,
     val courses: List<CourseDto> = emptyList(),
     val periods: List<PeriodDto> = emptyList(),
+    val assignments: List<AssignmentDto> = emptyList(),
+    val exams: List<ExamDto> = emptyList(),
     val semester: SemesterDto? = null
 )
 
@@ -40,6 +44,29 @@ data class PeriodDto(
 )
 
 @Serializable
+data class AssignmentDto(
+    val id: Long = 0,
+    val title: String,
+    val courseName: String = "",
+    val dueDate: String,
+    val dueTime: String = "",
+    val note: String = "",
+    val done: Boolean = false,
+    val priority: Int = 0
+)
+
+@Serializable
+data class ExamDto(
+    val id: Long = 0,
+    val courseName: String,
+    val room: String = "",
+    val date: String,
+    val startTime: String = "",
+    val endTime: String = "",
+    val note: String = ""
+)
+
+@Serializable
 data class SemesterDto(
     val id: Long = 0,
     val name: String,
@@ -63,6 +90,26 @@ fun CourseDto.toEntity() = Course(
 fun Period.toDto() = PeriodDto(id = id, index = index, name = name, startTime = startTime, endTime = endTime)
 
 fun PeriodDto.toEntity() = Period(id = id, index = index, name = name, startTime = startTime, endTime = endTime)
+
+fun Assignment.toDto() = AssignmentDto(
+    id = id, title = title, courseName = courseName, dueDate = dueDate,
+    dueTime = dueTime, note = note, done = done, priority = priority
+)
+
+fun AssignmentDto.toEntity() = Assignment(
+    id = id, title = title, courseName = courseName, dueDate = dueDate,
+    dueTime = dueTime, note = note, done = done, priority = priority
+)
+
+fun Exam.toDto() = ExamDto(
+    id = id, courseName = courseName, room = room, date = date,
+    startTime = startTime, endTime = endTime, note = note
+)
+
+fun ExamDto.toEntity() = Exam(
+    id = id, courseName = courseName, room = room, date = date,
+    startTime = startTime, endTime = endTime, note = note
+)
 
 fun Semester.toDto() = SemesterDto(id = id, name = name, startDate = startDate, totalWeeks = totalWeeks, currentWeek = currentWeek)
 
