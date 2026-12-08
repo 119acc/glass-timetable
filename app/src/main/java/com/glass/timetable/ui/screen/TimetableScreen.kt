@@ -1,7 +1,13 @@
 package com.glass.timetable.ui.screen
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -83,11 +89,19 @@ fun TimetableScreen(
             }
         }
     ) { innerPadding ->
-        when (nav) {
-            0 -> TimetableBody(viewModel, Modifier.padding(innerPadding))
-            1 -> AssignmentScreen(viewModel)
-            2 -> ExamScreen(viewModel)
-            3 -> StatsScreen(courses = courses, modifier = Modifier.padding(innerPadding))
+        AnimatedContent(
+            targetState = nav,
+            label = "nav-switch",
+            transitionSpec = {
+                (fadeIn(tween(220)) togetherWith fadeOut(tween(220)))
+            }
+        ) { currentNav ->
+            when (currentNav) {
+                0 -> TimetableBody(viewModel, Modifier.padding(innerPadding))
+                1 -> AssignmentScreen(viewModel)
+                2 -> ExamScreen(viewModel)
+                3 -> StatsScreen(courses = courses, modifier = Modifier.padding(innerPadding))
+            }
         }
     }
 }
@@ -169,6 +183,16 @@ private fun WeekGrid(
     onEdit: (Course) -> Unit,
     onDelete: (Course) -> Unit
 ) {
+    if (courses.isEmpty()) {
+        Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+            Text(
+                "还没有课程，点右下角 + 添加",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+            )
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Spacer(Modifier.width(40.dp))
         days.forEach { day ->
@@ -222,16 +246,17 @@ private fun GlassCourseCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
+    val courseColor = runCatching { Color(android.graphics.Color.parseColor(course.colorHex)) }
+        .getOrDefault(Color(0xFF6C8CFF))
     Card(
         modifier = Modifier
             .fillMaxSize()
             .padding(2.dp)
+            .border(1.dp, courseColor.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = runCatching { Color(android.graphics.Color.parseColor(course.colorHex)) }
-                .getOrDefault(Color(0xFF6C8CFF))
-                .copy(alpha = alpha)
+            containerColor = courseColor.copy(alpha = alpha)
         )
     ) {
         Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.Center) {
