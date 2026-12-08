@@ -56,6 +56,9 @@ fun SettingsSheet(viewModel: TimetableViewModel, onDismiss: () -> Unit) {
     var totalWeeks by remember { mutableStateOf((semester?.totalWeeks ?: 16).toString()) }
     var backupText by remember { mutableStateOf("") }
     var csvText by remember { mutableStateOf("") }
+    var webdavUrl by remember { mutableStateOf(viewModel.webdavUrl.value) }
+    var webdavUser by remember { mutableStateOf(viewModel.webdavUser.value) }
+    var webdavPass by remember { mutableStateOf(viewModel.webdavPass.value) }
 
     LaunchedEffect(backupJson) {
         val json = backupJson
@@ -94,6 +97,9 @@ fun SettingsSheet(viewModel: TimetableViewModel, onDismiss: () -> Unit) {
             }) { Text("保存学期") }
             Button(onClick = { viewModel.buildBackupJson() }) { Text("分享备份") }
             Button(onClick = { viewModel.exportIcs() }) { Text("分享 ICS") }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { viewModel.exportToCalendar() }) { Text("写入系统日历") }
         }
 
         Spacer(Modifier.height(4.dp))
@@ -151,6 +157,25 @@ fun SettingsSheet(viewModel: TimetableViewModel, onDismiss: () -> Unit) {
             label = { Text("格式：课程,教师,教室,星期,开始节次,连续节数[,周规则,备注]") },
             modifier = Modifier.fillMaxWidth())
         Button(onClick = { viewModel.importCsv(csvText) }) { Text("导入 CSV") }
+
+        Spacer(Modifier.height(4.dp))
+        Text("WebDAV 云端备份", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(webdavUrl, { webdavUrl = it },
+            label = { Text("服务器地址（目录下备份 JSON 文件）") },
+            singleLine = true, modifier = Modifier.fillMaxWidth())
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(webdavUser, { webdavUser = it },
+                label = { Text("账号") }, singleLine = true, modifier = Modifier.weight(1f))
+            OutlinedTextField(webdavPass, { webdavPass = it },
+                label = { Text("密码") }, singleLine = true, modifier = Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { viewModel.saveWebdavConfig(webdavUrl.trim(), webdavUser.trim(), webdavPass) }) {
+                Text("保存配置")
+            }
+            Button(onClick = { viewModel.backupToWebdav() }) { Text("上传备份") }
+            Button(onClick = { viewModel.restoreFromWebdav() }) { Text("下载恢复") }
+        }
 
         status?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
