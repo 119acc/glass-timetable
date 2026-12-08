@@ -98,11 +98,38 @@ class TimetableViewModel(app: Application, private val repository: CourseReposit
         repository.deleteExam(id)
     }
 
+    /** Import courses from pasted CSV/TSV text: name,teacher,room,day,startPeriod,span[,weekRule,note]. */
+    fun importCsv(csv: String) = viewModelScope.launch {
+        val rows = csv.lines().filter { it.isNotBlank() }
+        var imported = 0
+        rows.forEachIndexed { index, line ->
+            if (index == 0 && line.contains("name", ignoreCase = true)) return@forEachIndexed
+            val cols = line.split(",", "\t").map { it.trim() }
+            if (cols.size < 6) return@forEachIndexed
+            val course = Course(
+                name = cols[0],
+                teacher = cols[1],
+                room = cols[2],
+                dayOfWeek = cols[3].toIntOrNull() ?: 1,
+                startPeriod = cols[4].toIntOrNull() ?: 1,
+                periodSpan = cols[5].toIntOrNull() ?: 1,
+                weekRule = cols.getOrNull(6)?.toIntOrNull() ?: 0,
+                note = cols.getOrNull(7).orEmpty()
+            )
+            repository.save(course)
+            ReminderScheduler.scheduleReminder(getApplication(), course)
+            imported++
+        }
+        _status.value = if (imported > 0) "CSV 导入 $imported 门课程" else "CSV 没有可导入的课程"
+    }
+
     fun buildBackupJson() = viewModelScope.launch {
         val sem = semester.value
         val payload = BackupPayload(
             courses = courses.value.map { it.toDto() },
             periods = periods.value.map { it.toDto() },
+            assignments = assignments.value.map { it.toDto() },
+            exams = exams.value.map { it.toDto() },
             semester = sem?.toDto()
         )
         _backupJson.value = json.encodeToString(BackupPayload.serializer(), payload)
@@ -121,6 +148,8 @@ class TimetableViewModel(app: Application, private val repository: CourseReposit
             repository.replaceAllCourses(payload.courses.map { it.toEntity() })
             payload.semester?.toEntity()?.let { repository.saveSemester(it) }
             payload.periods.map { it.toEntity() }.forEach { repository.savePeriod(it) }
+            payload.assignments.map { it.toEntity() }.forEach { repository.saveAssignment(it) }
+            payload.exams.map { it.toEntity() }.forEach { repository.saveExam(it) }
             _status.value = "备份恢复成功"
         }.onFailure { _status.value = "恢复失败：${it.message}" }
     }
