@@ -8,6 +8,7 @@ app/build/
 
 # Local config (SDK path, signing, secrets)
 local.properties
+keystore.properties
 .idea/
 *.iml
 .caches/
