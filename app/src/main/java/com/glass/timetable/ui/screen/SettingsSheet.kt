@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +36,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glass.timetable.data.entity.Period
 import com.glass.timetable.data.entity.Semester
 import com.glass.timetable.ui.viewmodel.TimetableViewModel
+import java.time.LocalDate
+import java.time.LocalTime
 
 private val accentPresets = listOf(
     "#6C8CFF", "#8FD3FF", "#B79CFF", "#FF9FB2", "#7BD8A8", "#FFC47E"
@@ -48,18 +52,24 @@ fun SettingsSheet(viewModel: TimetableViewModel, onDismiss: () -> Unit) {
     val backupJson by viewModel.backupJson.collectAsStateWithLifecycle()
     val icsText by viewModel.icsText.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
-    val accent by viewModel.accent.collectAsStateWithLifecycle()
     val glassAlpha by viewModel.glassAlpha.collectAsStateWithLifecycle()
 
     var name by remember { mutableStateOf(semester?.name ?: "本学期") }
     var startDate by remember { mutableStateOf(semester?.startDate ?: "2026-09-01") }
     var totalWeeks by remember { mutableStateOf((semester?.totalWeeks ?: 16).toString()) }
+    var semesterError by remember { mutableStateOf<String?>(null) }
     var backupText by remember { mutableStateOf("") }
     var csvText by remember { mutableStateOf("") }
     var academicText by remember { mutableStateOf("") }
     var webdavUrl by remember { mutableStateOf(viewModel.webdavUrl.value) }
     var webdavUser by remember { mutableStateOf(viewModel.webdavUser.value) }
     var webdavPass by remember { mutableStateOf(viewModel.webdavPass.value) }
+
+    LaunchedEffect(semester?.id) {
+        name = semester?.name ?: "本学期"
+        startDate = semester?.startDate ?: "2026-09-01"
+        totalWeeks = (semester?.totalWeeks ?: 16).toString()
+    }
 
     LaunchedEffect(backupJson) {
         val json = backupJson
@@ -77,7 +87,7 @@ fun SettingsSheet(viewModel: TimetableViewModel, onDismiss: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxWidth().padding(20.dp),
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("学期设置", style = MaterialTheme.typography.titleLarge)
@@ -91,14 +101,28 @@ fun SettingsSheet(viewModel: TimetableViewModel, onDismiss: () -> Unit) {
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
-                viewModel.saveSemester(Semester(
-                    id = semester?.id ?: 0, name = name.trim(), startDate = startDate.trim(),
-                    totalWeeks = totalWeeks.toIntOrNull() ?: 16, currentWeek = semester?.currentWeek ?: 1
-                ))
+                val weeks = totalWeeks.toIntOrNull()
+                val validDate = runCatching { LocalDate.parse(startDate.trim()) }.isSuccess
+                semesterError = when {
+                    name.isBlank() -> "请填写学期名称"
+                    !validDate -> "开学日期格式应为 yyyy-MM-dd"
+                    weeks == null || weeks !in 1..60 -> "教学周数应在 1–60 之间"
+                    else -> null
+                }
+                if (semesterError == null && weeks != null) {
+                    viewModel.saveSemester(Semester(
+                        id = semester?.id ?: 0,
+                        name = name.trim(),
+                        startDate = startDate.trim(),
+                        totalWeeks = weeks,
+                        currentWeek = semester?.currentWeek ?: 1
+                    ))
+                }
             }) { Text("保存学期") }
             Button(onClick = { viewModel.buildBackupJson() }) { Text("分享备份") }
             Button(onClick = { viewModel.exportIcs() }) { Text("分享 ICS") }
         }
+        semesterError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { viewModel.exportToCalendar() }) { Text("写入系统日历") }
         }
@@ -198,19 +222,41 @@ private fun PeriodRow(
     onSave: (Period) -> Unit,
     onDelete: () -> Unit
 ) {
-    var start by remember(period.id) { mutableStateOf(period.startTime) }
-    var end by remember(period.id) { mutableStateOf(period.endTime) }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-            start, { start = it; onSave(period.copy(startTime = it)) },
-            label = { Text("开始") }, singleLine = true, modifier = Modifier.weight(1f)
-        )
-        OutlinedTextField(
-            end, { end = it; onSave(period.copy(endTime = it)) },
-            label = { Text("结束") }, singleLine = true, modifier = Modifier.weight(1f)
-        )
-        TextButton(onClick = onDelete) { Text("删除") }
+    var start by remember(period.id, period.startTime, period.endTime) { mutableStateOf(period.startTime) }
+    var end by remember(period.id, period.startTime, period.endTime) { mutableStateOf(period.endTime) }
+    var invalid by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                start, { start = it; invalid = false },
+                label = { Text("${period.name} 开始") }, singleLine = true, modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                end, { end = it; invalid = false },
+                label = { Text("结束") }, singleLine = true, modifier = Modifier.weight(1f)
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            if (invalid) {
+                Text(
+                    "时间无效",
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f).padding(top = 12.dp)
+                )
+            }
+            TextButton(onClick = onDelete) { Text("删除") }
+            TextButton(onClick = {
+                invalid = !isValidPeriodTime(start, end)
+                if (!invalid) onSave(period.copy(startTime = start, endTime = end))
+            }) { Text("保存") }
+        }
     }
+}
+
+private fun isValidPeriodTime(start: String, end: String): Boolean {
+    val format = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
+    if (!format.matches(start) || !format.matches(end)) return false
+    return runCatching { LocalTime.parse(start).isBefore(LocalTime.parse(end)) }.getOrDefault(false)
 }
 
 private fun shareText(context: Context, text: String, mime: String, subject: String) {

@@ -2,6 +2,7 @@ package com.glass.timetable.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.appwidget.GlanceAppWidget
@@ -13,14 +14,14 @@ import androidx.glance.background
 import androidx.glance.layout.Column
 import androidx.glance.text.Text
 import com.glass.timetable.data.AppDatabase
-import com.glass.timetable.data.entity.Course
+import com.glass.timetable.domain.ScheduleCalculator
+import com.glass.timetable.domain.ScheduledCourse
+import java.time.LocalDate
 import kotlinx.coroutines.flow.first
-import java.util.Calendar
 
-/** Minimal home-screen widget: lists today's courses from the local Room database. */
+/** Home-screen widget using the same daily schedule rules as the app. */
 class TimetableWidget : GlanceAppWidget() {
 
-    /** Force every placed widget to re-read the database after a course change. */
     suspend fun refresh(context: Context) {
         val manager = GlanceAppWidgetManager(context)
         manager.getGlanceIds(TimetableWidget::class.java).forEach { id ->
@@ -30,31 +31,26 @@ class TimetableWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val db = AppDatabase.get(context)
-        val courses = db.courseDao().observeCourses().first()
-        val today = Calendar.getInstance().toDayOfWeek()
-        val todayCourses = courses.filter { it.dayOfWeek == today }.sortedBy { it.startPeriod }
-
-        provideContent {
-            WidgetContent(todayCourses)
-        }
+        val courses = ScheduleCalculator.coursesOn(
+            db.courseDao().observeCourses().first(),
+            db.semesterDao().getCurrent(),
+            db.periodDao().observePeriods().first(),
+            LocalDate.now()
+        )
+        provideContent { WidgetContent(courses) }
     }
 
     @Composable
-    private fun WidgetContent(courses: List<Course>) {
-        Column(GlanceModifier.background(androidx.compose.ui.graphics.Color(0xFF1B1F2E))) {
+    private fun WidgetContent(courses: List<ScheduledCourse>) {
+        Column(GlanceModifier.background(Color(0xFF1B1F2E))) {
             Text("今日课程")
             LazyColumn {
                 items(courses.size) { index ->
-                    val course = courses[index]
-                    Text("第${course.startPeriod}节 · ${course.name}")
+                    val scheduled = courses[index]
+                    Text("${scheduled.start.toLocalTime()} · ${scheduled.course.name}")
                 }
             }
         }
-    }
-
-    private fun Calendar.toDayOfWeek(): Int = when (get(Calendar.DAY_OF_WEEK)) {
-        Calendar.MONDAY -> 1; Calendar.TUESDAY -> 2; Calendar.WEDNESDAY -> 3
-        Calendar.THURSDAY -> 4; Calendar.FRIDAY -> 5; Calendar.SATURDAY -> 6; else -> 7
     }
 }
 

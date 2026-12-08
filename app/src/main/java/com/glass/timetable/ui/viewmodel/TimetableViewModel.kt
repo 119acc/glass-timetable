@@ -22,6 +22,7 @@ import com.glass.timetable.data.toEntity
 import com.glass.timetable.notify.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.stateIn
@@ -66,40 +67,58 @@ class TimetableViewModel(app: Application, private val repository: CourseReposit
 
     init {
         AppPreferences.init(getApplication())
-        viewModelScope.launch { repository.seedPeriodsIfEmpty() }
+        viewModelScope.launch {
+            repository.seedPeriodsIfEmpty()
+            syncReminders()
+        }
     }
 
     fun setAccent(hex: String) = AppPreferences.setAccent(hex)
 
     fun setGlassAlpha(alpha: Float) = AppPreferences.setGlassAlpha(alpha)
 
-    private fun refreshWidget() = viewModelScope.launch {
+    private suspend fun syncReminders() {
+        ReminderScheduler.syncAll(
+            getApplication(),
+            repository.observeCourses().first(),
+            repository.observeSemester().first(),
+            repository.observePeriods().first()
+        )
+    }
+
+    private suspend fun refreshWidget() {
         TimetableWidget().refresh(getApplication())
     }
 
     fun save(course: Course) = viewModelScope.launch {
-        val id = repository.save(course)
-        val saved = course.copy(id = id)
-        ReminderScheduler.scheduleReminder(getApplication(), saved)
+        repository.save(course)
+        syncReminders()
         refreshWidget()
     }
 
     fun delete(course: Course) = viewModelScope.launch {
-        ReminderScheduler.cancelReminder(getApplication(), course)
+        ReminderScheduler.cancelReminder(getApplication(), course.id)
         repository.delete(course)
+        syncReminders()
         refreshWidget()
     }
 
     fun saveSemester(semester: Semester) = viewModelScope.launch {
         repository.saveSemester(semester)
+        syncReminders()
+        refreshWidget()
     }
 
     fun savePeriod(period: Period) = viewModelScope.launch {
         repository.savePeriod(period)
+        syncReminders()
+        refreshWidget()
     }
 
     fun deletePeriod(id: Long) = viewModelScope.launch {
         repository.deletePeriod(id)
+        syncReminders()
+        refreshWidget()
     }
 
     fun saveAssignment(assignment: Assignment) = viewModelScope.launch {
@@ -141,19 +160,18 @@ class TimetableViewModel(app: Application, private val repository: CourseReposit
                 note = cols.getOrNull(7).orEmpty()
             )
             repository.save(course)
-            ReminderScheduler.scheduleReminder(getApplication(), course)
             imported++
         }
+        syncReminders()
+        refreshWidget()
         _status.value = if (imported > 0) "CSV 导入 $imported 门课程" else "CSV 没有可导入的课程"
     }
 
     /** Import courses from a copied academic-system HTML timetable table. */
     fun importAcademic(text: String) = viewModelScope.launch {
         val parsed = AcademicParser.parse(text)
-        parsed.forEach { course ->
-            val id = repository.save(course)
-            ReminderScheduler.scheduleReminder(getApplication(), course.copy(id = id))
-        }
+        parsed.forEach { course -> repository.save(course) }
+        syncReminders()
         refreshWidget()
         _status.value = if (parsed.isNotEmpty()) {
             "教务表格导入 ${parsed.size} 门课程"
@@ -232,11 +250,16 @@ class TimetableViewModel(app: Application, private val repository: CourseReposit
     fun restoreBackup(jsonText: String) = viewModelScope.launch {
         runCatching {
             val payload = json.decodeFromString(BackupPayload.serializer(), jsonText)
+            repository.observeCourses().first().forEach {
+                ReminderScheduler.cancelReminder(getApplication(), it.id)
+            }
             repository.replaceAllCourses(payload.courses.map { it.toEntity() })
             payload.semester?.toEntity()?.let { repository.saveSemester(it) }
             payload.periods.map { it.toEntity() }.forEach { repository.savePeriod(it) }
             payload.assignments.map { it.toEntity() }.forEach { repository.saveAssignment(it) }
             payload.exams.map { it.toEntity() }.forEach { repository.saveExam(it) }
+            syncReminders()
+            refreshWidget()
             _status.value = "备份恢复成功"
         }.onFailure { _status.value = "恢复失败：${it.message}" }
     }

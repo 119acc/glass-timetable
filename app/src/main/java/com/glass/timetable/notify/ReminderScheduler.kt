@@ -8,11 +8,16 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.glass.timetable.data.entity.Course
-import java.util.Calendar
+import com.glass.timetable.data.entity.Period
+import com.glass.timetable.data.entity.Semester
+import com.glass.timetable.domain.ScheduleCalculator
+import java.time.LocalDateTime
+import java.time.ZoneId
 
-/** Schedules local pre-class reminders via AlarmManager; no persistent background service. */
+/** Schedules local pre-class reminders from the real semester and period schedule. */
 object ReminderScheduler {
     const val CHANNEL_ID = "class_reminder"
+    const val EXTRA_COURSE_ID = "course_id"
     const val EXTRA_COURSE_NAME = "course_name"
     const val EXTRA_ROOM = "course_room"
     private const val REQUEST_CODE_BASE = 10000
@@ -26,44 +31,68 @@ object ReminderScheduler {
         }
     }
 
-    fun scheduleReminder(context: Context, course: Course, leadMinutes: Int = 15) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val calendar = nextClassStart(course) ?: return
-        calendar.add(Calendar.MINUTE, -leadMinutes)
-
-        val intent = Intent(context, ReminderReceiver::class.java).apply {
-            putExtra(EXTRA_COURSE_NAME, course.name)
-            putExtra(EXTRA_ROOM, course.room)
+    fun syncAll(
+        context: Context,
+        courses: List<Course>,
+        semester: Semester?,
+        periods: List<Period>
+    ) {
+        courses.forEach { course ->
+            cancelReminder(context, course.id)
+            scheduleReminder(context, course, semester, periods)
         }
-        val pending = PendingIntent.getBroadcast(
-            context, REQUEST_CODE_BASE + course.id.toInt(), intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, calendar.timeInMillis, pending)
     }
 
-    fun cancelReminder(context: Context, course: Course) {
+    fun scheduleReminder(
+        context: Context,
+        course: Course,
+        semester: Semester?,
+        periods: List<Period>,
+        leadMinutes: Int = 15,
+        now: LocalDateTime = LocalDateTime.now()
+    ) {
+        val occurrence = ScheduleCalculator.nextOccurrence(
+            course, semester, periods, now, leadMinutes
+        ) ?: return
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(context, ReminderReceiver::class.java)
-        val pending = PendingIntent.getBroadcast(
-            context, REQUEST_CODE_BASE + course.id.toInt(), intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        alarmManager.cancel(pending)
+        val triggerAt = occurrence.start.minusMinutes(leadMinutes.toLong())
+            .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val pending = pendingIntent(context, course.id, course.name, course.room)
+
+        val canScheduleExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            alarmManager.canScheduleExactAlarms()
+        try {
+            if (canScheduleExact) {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+            } else {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+            }
+        } catch (_: SecurityException) {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+        }
     }
 
-    private fun nextClassStart(course: Course): Calendar? {
-        val dayMap = mapOf(1 to Calendar.MONDAY, 2 to Calendar.TUESDAY, 3 to Calendar.WEDNESDAY,
-            4 to Calendar.THURSDAY, 5 to Calendar.FRIDAY, 6 to Calendar.SATURDAY, 7 to Calendar.SUNDAY)
-        val target = dayMap[course.dayOfWeek] ?: return null
-        val cal = Calendar.getInstance()
-        while (cal.get(Calendar.DAY_OF_WEEK) != target) cal.add(Calendar.DAY_OF_YEAR, 1)
-        val startHour = if (course.startPeriod <= 4) 8 + (course.startPeriod - 1) / 2 else 14 + (course.startPeriod - 5) / 2
-        val startMinute = if (course.startPeriod % 2 == 1) 0 else 55
-        cal.set(Calendar.HOUR_OF_DAY, startHour)
-        cal.set(Calendar.MINUTE, startMinute)
-        cal.set(Calendar.SECOND, 0)
-        if (cal.before(Calendar.getInstance())) cal.add(Calendar.DAY_OF_YEAR, 7)
-        return cal
+    fun cancelReminder(context: Context, courseId: Long) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pending = pendingIntent(context, courseId)
+        alarmManager.cancel(pending)
+        pending.cancel()
+    }
+
+    private fun pendingIntent(
+        context: Context,
+        courseId: Long,
+        name: String = "",
+        room: String = ""
+    ): PendingIntent {
+        val intent = Intent(context, ReminderReceiver::class.java).apply {
+            putExtra(EXTRA_COURSE_ID, courseId)
+            putExtra(EXTRA_COURSE_NAME, name)
+            putExtra(EXTRA_ROOM, room)
+        }
+        return PendingIntent.getBroadcast(
+            context, REQUEST_CODE_BASE + courseId.toInt(), intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 }
