@@ -6,8 +6,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.glass.timetable.data.AppPreferences
 import com.glass.timetable.data.BackupPayload
+import com.glass.timetable.data.CalendarWriter
 import com.glass.timetable.data.CourseRepository
 import com.glass.timetable.data.IcsExporter
+import com.glass.timetable.data.WebDavClient
 import com.glass.timetable.widget.TimetableWidget
 import com.glass.timetable.data.entity.Assignment
 import com.glass.timetable.data.entity.Course
@@ -20,6 +22,7 @@ import com.glass.timetable.notify.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -55,6 +58,10 @@ class TimetableViewModel(app: Application, private val repository: CourseReposit
 
     val accent: StateFlow<String> = AppPreferences.accent
     val glassAlpha: StateFlow<Float> = AppPreferences.glassAlpha
+
+    val webdavUrl: StateFlow<String> = AppPreferences.webdavUrl
+    val webdavUser: StateFlow<String> = AppPreferences.webdavUser
+    val webdavPass: StateFlow<String> = AppPreferences.webdavPass
 
     init {
         AppPreferences.init(getApplication())
@@ -139,7 +146,7 @@ class TimetableViewModel(app: Application, private val repository: CourseReposit
         _status.value = if (imported > 0) "CSV 导入 $imported 门课程" else "CSV 没有可导入的课程"
     }
 
-    fun buildBackupJson() = viewModelScope.launch {
+    private fun currentPayloadJson(): String {
         val sem = semester.value
         val payload = BackupPayload(
             courses = courses.value.map { it.toDto() },
@@ -148,7 +155,43 @@ class TimetableViewModel(app: Application, private val repository: CourseReposit
             exams = exams.value.map { it.toDto() },
             semester = sem?.toDto()
         )
-        _backupJson.value = json.encodeToString(BackupPayload.serializer(), payload)
+        return json.encodeToString(BackupPayload.serializer(), payload)
+    }
+
+    fun buildBackupJson() = viewModelScope.launch {
+        _backupJson.value = currentPayloadJson()
+    }
+
+    fun saveWebdavConfig(url: String, user: String, pass: String) =
+        AppPreferences.setWebdavConfig(url, user, pass)
+
+    fun backupToWebdav() = viewModelScope.launch(Dispatchers.IO) {
+        val url = AppPreferences.webdavUrl.value
+        if (url.isBlank()) {
+            _status.value = "请先填写 WebDAV 服务器地址"
+            return@launch
+        }
+        val ok = WebDavClient.upload(
+            url, currentPayloadJson(),
+            AppPreferences.webdavUser.value, AppPreferences.webdavPass.value
+        )
+        _status.value = if (ok) "WebDAV 备份已上传" else "WebDAV 上传失败"
+    }
+
+    fun restoreFromWebdav() = viewModelScope.launch(Dispatchers.IO) {
+        val url = AppPreferences.webdavUrl.value
+        if (url.isBlank()) {
+            _status.value = "请先填写 WebDAV 服务器地址"
+            return@launch
+        }
+        val text = WebDavClient.download(
+            url, AppPreferences.webdavUser.value, AppPreferences.webdavPass.value
+        )
+        if (text.isNullOrBlank()) {
+            _status.value = "WebDAV 下载失败或文件为空"
+            return@launch
+        }
+        launch(Dispatchers.Main) { restoreBackup(text) }
     }
 
     fun exportIcs() = viewModelScope.launch {
@@ -156,6 +199,18 @@ class TimetableViewModel(app: Application, private val repository: CourseReposit
         val start = sem?.startDate ?: "2026-09-01"
         val weeks = sem?.totalWeeks ?: 16
         _icsText.value = IcsExporter.export(courses.value, start, weeks)
+    }
+
+    fun exportToCalendar() = viewModelScope.launch {
+        val n = CalendarWriter.write(
+            getApplication(), courses.value, periods.value, semester.value
+        )
+        _status.value = when {
+            n > 0 -> "已写入 $n 个日历事件"
+            n == -1 -> "缺少日历权限，请在系统设置授权"
+            n == -2 -> "未找到可用日历账户"
+            else -> "没有可写入的课程"
+        }
     }
 
     fun restoreBackup(jsonText: String) = viewModelScope.launch {
