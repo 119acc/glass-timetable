@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.glass.timetable.data.dao.CourseDao
 import com.glass.timetable.data.dao.PeriodDao
+import com.glass.timetable.data.dao.SemesterDao
 import com.glass.timetable.data.entity.Course
 import com.glass.timetable.data.entity.Period
 import com.glass.timetable.data.entity.Semester
@@ -18,6 +19,7 @@ import com.glass.timetable.data.entity.Semester
 abstract class AppDatabase : RoomDatabase() {
     abstract fun courseDao(): CourseDao
     abstract fun periodDao(): PeriodDao
+    abstract fun semesterDao(): SemesterDao
 
     companion object {
         @Volatile

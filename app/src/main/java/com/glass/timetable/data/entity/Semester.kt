@@ -3,7 +3,7 @@ package com.glass.timetable.data.entity
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
-/** Semester settings: start date, total weeks, current week number. */
+/** Term-level settings: first school date, total teaching weeks, current week. */
 @Entity(tableName = "semesters")
 data class Semester(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

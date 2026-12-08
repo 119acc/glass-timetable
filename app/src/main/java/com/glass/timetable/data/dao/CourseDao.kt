@@ -28,4 +28,7 @@ interface CourseDao {
 
     @Query("DELETE FROM courses WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM courses")
+    suspend fun clearAll()
 }

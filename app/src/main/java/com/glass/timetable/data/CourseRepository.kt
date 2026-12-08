@@ -2,11 +2,18 @@ package com.glass.timetable.data
 
 import android.content.Context
 import com.glass.timetable.data.dao.CourseDao
+import com.glass.timetable.data.dao.PeriodDao
+import com.glass.timetable.data.dao.SemesterDao
 import com.glass.timetable.data.entity.Course
+import com.glass.timetable.data.entity.Semester
 import kotlinx.coroutines.flow.Flow
 
-/** Thin repository over CourseDao; keeps UI layer decoupled from Room details. */
-class CourseRepository(private val courseDao: CourseDao) {
+/** Thin repository over the DAOs; keeps UI layer decoupled from Room details. */
+class CourseRepository(
+    private val courseDao: CourseDao,
+    private val periodDao: PeriodDao,
+    private val semesterDao: SemesterDao
+) {
     fun observeCourses(): Flow<List<Course>> = courseDao.observeCourses()
 
     suspend fun getCourse(id: Long): Course? = courseDao.getCourse(id)
@@ -17,6 +24,21 @@ class CourseRepository(private val courseDao: CourseDao) {
 
     suspend fun deleteById(id: Long) = courseDao.deleteById(id)
 
+    suspend fun seedPeriodsIfEmpty() {
+        if (periodDao.count() == 0) {
+            periodDao.seed(SampleData.defaultPeriods)
+        }
+    }
+
+    fun observeSemester(): Flow<Semester?> = semesterDao.observeCurrent()
+
+    suspend fun saveSemester(semester: Semester): Long = semesterDao.upsert(semester)
+
+    suspend fun replaceAllCourses(courses: List<Course>) {
+        courseDao.clearAll()
+        courses.forEach { courseDao.upsert(it) }
+    }
+
     companion object {
         @Volatile
         private var INSTANCE: CourseRepository? = null
@@ -24,7 +46,8 @@ class CourseRepository(private val courseDao: CourseDao) {
         fun get(context: Context): CourseRepository {
             val db = AppDatabase.get(context)
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: CourseRepository(db.courseDao()).also { INSTANCE = it }
+                INSTANCE ?: CourseRepository(db.courseDao(), db.periodDao(), db.semesterDao())
+                    .also { INSTANCE = it }
             }
         }
     }
