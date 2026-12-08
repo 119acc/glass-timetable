@@ -1,0 +1,31 @@
+package com.glass.timetable.data
+
+import android.content.Context
+import com.glass.timetable.data.dao.CourseDao
+import com.glass.timetable.data.entity.Course
+import kotlinx.coroutines.flow.Flow
+
+/** Thin repository over CourseDao; keeps UI layer decoupled from Room details. */
+class CourseRepository(private val courseDao: CourseDao) {
+    fun observeCourses(): Flow<List<Course>> = courseDao.observeCourses()
+
+    suspend fun getCourse(id: Long): Course? = courseDao.getCourse(id)
+
+    suspend fun save(course: Course): Long = courseDao.upsert(course)
+
+    suspend fun delete(course: Course) = courseDao.delete(course)
+
+    suspend fun deleteById(id: Long) = courseDao.deleteById(id)
+
+    companion object {
+        @Volatile
+        private var INSTANCE: CourseRepository? = null
+
+        fun get(context: Context): CourseRepository {
+            val db = AppDatabase.get(context)
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: CourseRepository(db.courseDao()).also { INSTANCE = it }
+            }
+        }
+    }
+}
