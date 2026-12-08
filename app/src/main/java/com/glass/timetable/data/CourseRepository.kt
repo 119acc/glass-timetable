@@ -1,10 +1,14 @@
 package com.glass.timetable.data
 
 import android.content.Context
+import com.glass.timetable.data.dao.AssignmentDao
 import com.glass.timetable.data.dao.CourseDao
+import com.glass.timetable.data.dao.ExamDao
 import com.glass.timetable.data.dao.PeriodDao
 import com.glass.timetable.data.dao.SemesterDao
+import com.glass.timetable.data.entity.Assignment
 import com.glass.timetable.data.entity.Course
+import com.glass.timetable.data.entity.Exam
 import com.glass.timetable.data.entity.Period
 import com.glass.timetable.data.entity.Semester
 import kotlinx.coroutines.flow.Flow
@@ -13,7 +17,9 @@ import kotlinx.coroutines.flow.Flow
 class CourseRepository(
     private val courseDao: CourseDao,
     private val periodDao: PeriodDao,
-    private val semesterDao: SemesterDao
+    private val semesterDao: SemesterDao,
+    private val assignmentDao: AssignmentDao,
+    private val examDao: ExamDao
 ) {
     fun observeCourses(): Flow<List<Course>> = courseDao.observeCourses()
 
@@ -46,6 +52,18 @@ class CourseRepository(
         courses.forEach { courseDao.upsert(it) }
     }
 
+    fun observeAssignments(): Flow<List<Assignment>> = assignmentDao.observeAssignments()
+
+    suspend fun saveAssignment(assignment: Assignment): Long = assignmentDao.upsert(assignment)
+
+    suspend fun deleteAssignment(id: Long) = assignmentDao.deleteById(id)
+
+    fun observeExams(): Flow<List<Exam>> = examDao.observeExams()
+
+    suspend fun saveExam(exam: Exam): Long = examDao.upsert(exam)
+
+    suspend fun deleteExam(id: Long) = examDao.deleteById(id)
+
     companion object {
         @Volatile
         private var INSTANCE: CourseRepository? = null
@@ -53,8 +71,10 @@ class CourseRepository(
         fun get(context: Context): CourseRepository {
             val db = AppDatabase.get(context)
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: CourseRepository(db.courseDao(), db.periodDao(), db.semesterDao())
-                    .also { INSTANCE = it }
+                INSTANCE ?: CourseRepository(
+                    db.courseDao(), db.periodDao(), db.semesterDao(),
+                    db.assignmentDao(), db.examDao()
+                ).also { INSTANCE = it }
             }
         }
     }

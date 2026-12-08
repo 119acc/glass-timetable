@@ -7,7 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.glass.timetable.data.BackupPayload
 import com.glass.timetable.data.CourseRepository
 import com.glass.timetable.data.IcsExporter
+import com.glass.timetable.data.entity.Assignment
 import com.glass.timetable.data.entity.Course
+import com.glass.timetable.data.entity.Exam
 import com.glass.timetable.data.entity.Period
 import com.glass.timetable.data.entity.Semester
 import com.glass.timetable.data.toDto
@@ -32,6 +34,12 @@ class TimetableViewModel(app: Application, private val repository: CourseReposit
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     val periods: StateFlow<List<Period>> = repository.observePeriods()
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    val assignments: StateFlow<List<Assignment>> = repository.observeAssignments()
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    val exams: StateFlow<List<Exam>> = repository.observeExams()
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     private val _backupJson = MutableStateFlow<String?>(null)
@@ -68,6 +76,26 @@ class TimetableViewModel(app: Application, private val repository: CourseReposit
 
     fun deletePeriod(id: Long) = viewModelScope.launch {
         repository.deletePeriod(id)
+    }
+
+    fun saveAssignment(assignment: Assignment) = viewModelScope.launch {
+        repository.saveAssignment(assignment)
+    }
+
+    fun deleteAssignment(id: Long) = viewModelScope.launch {
+        repository.deleteAssignment(id)
+    }
+
+    fun toggleAssignment(assignment: Assignment) = viewModelScope.launch {
+        repository.saveAssignment(assignment.copy(done = !assignment.done))
+    }
+
+    fun saveExam(exam: Exam) = viewModelScope.launch {
+        repository.saveExam(exam)
+    }
+
+    fun deleteExam(id: Long) = viewModelScope.launch {
+        repository.deleteExam(id)
     }
 
     fun buildBackupJson() = viewModelScope.launch {
