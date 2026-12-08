@@ -7,9 +7,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glass.timetable.notify.ReminderScheduler
 import com.glass.timetable.ui.screen.TimetableScreen
 import com.glass.timetable.ui.theme.GlassTimetableTheme
+import com.glass.timetable.ui.viewmodel.TimetableViewModel
 
 class MainActivity : ComponentActivity() {
 
@@ -25,8 +29,12 @@ class MainActivity : ComponentActivity() {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         setContent {
-            GlassTimetableTheme {
-                TimetableScreen()
+            val viewModel: TimetableViewModel = viewModel(
+                factory = TimetableViewModel.Factory(application)
+            )
+            val accent by viewModel.accent.collectAsStateWithLifecycle()
+            GlassTimetableTheme(accentHex = accent) {
+                TimetableScreen(viewModel = viewModel)
             }
         }
     }
