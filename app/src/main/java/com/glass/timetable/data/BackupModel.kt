@@ -31,6 +31,7 @@ data class CourseDto(
     val weekRange: String = "1-16",
     val note: String = "",
     val colorHex: String = "#6C8CFF",
+    val credits: Double = 0.0,
     val timetableId: Long = 1
 )
 
@@ -78,13 +79,15 @@ data class SemesterDto(
 fun Course.toDto() = CourseDto(
     id = id, name = name, teacher = teacher, room = room, dayOfWeek = dayOfWeek,
     startPeriod = startPeriod, periodSpan = periodSpan, weekRule = weekRule,
-    weekRange = weekRange, note = note, colorHex = colorHex, timetableId = timetableId
+    weekRange = weekRange, note = note, colorHex = colorHex, credits = credits,
+    timetableId = timetableId
 )
 
 fun CourseDto.toEntity() = Course(
     id = id, name = name, teacher = teacher, room = room, dayOfWeek = dayOfWeek,
     startPeriod = startPeriod, periodSpan = periodSpan, weekRule = weekRule,
-    weekRange = weekRange, note = note, colorHex = colorHex, timetableId = timetableId
+    weekRange = weekRange, note = note, colorHex = colorHex, credits = credits,
+    timetableId = timetableId
 )
 
 fun Period.toDto() = PeriodDto(id = id, index = index, name = name, startTime = startTime, endTime = endTime)
