@@ -56,6 +56,7 @@ fun SettingsSheet(viewModel: TimetableViewModel, onDismiss: () -> Unit) {
     var totalWeeks by remember { mutableStateOf((semester?.totalWeeks ?: 16).toString()) }
     var backupText by remember { mutableStateOf("") }
     var csvText by remember { mutableStateOf("") }
+    var academicText by remember { mutableStateOf("") }
     var webdavUrl by remember { mutableStateOf(viewModel.webdavUrl.value) }
     var webdavUser by remember { mutableStateOf(viewModel.webdavUser.value) }
     var webdavPass by remember { mutableStateOf(viewModel.webdavPass.value) }
@@ -157,6 +158,13 @@ fun SettingsSheet(viewModel: TimetableViewModel, onDismiss: () -> Unit) {
             label = { Text("格式：课程,教师,教室,星期,开始节次,连续节数[,周规则,备注]") },
             modifier = Modifier.fillMaxWidth())
         Button(onClick = { viewModel.importCsv(csvText) }) { Text("导入 CSV") }
+
+        Spacer(Modifier.height(4.dp))
+        Text("教务系统课表导入", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(academicText, { academicText = it },
+            label = { Text("粘贴教务系统网页表格或复制的课表文本（含星期表头、节次行）") },
+            modifier = Modifier.fillMaxWidth())
+        Button(onClick = { viewModel.importAcademic(academicText) }) { Text("解析并导入") }
 
         Spacer(Modifier.height(4.dp))
         Text("WebDAV 云端备份", style = MaterialTheme.typography.titleMedium)
