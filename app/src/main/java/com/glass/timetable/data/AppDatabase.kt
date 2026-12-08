@@ -17,7 +17,7 @@ import com.glass.timetable.data.entity.Semester
 
 @Database(
     entities = [Course::class, Period::class, Semester::class, Assignment::class, Exam::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
