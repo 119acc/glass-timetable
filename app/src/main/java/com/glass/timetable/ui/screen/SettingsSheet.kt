@@ -41,6 +41,7 @@ fun SettingsSheet(viewModel: TimetableViewModel, onDismiss: () -> Unit) {
     var startDate by remember { mutableStateOf(semester?.startDate ?: "2026-09-01") }
     var totalWeeks by remember { mutableStateOf((semester?.totalWeeks ?: 16).toString()) }
     var backupText by remember { mutableStateOf("") }
+    var csvText by remember { mutableStateOf("") }
 
     LaunchedEffect(backupJson) {
         val json = backupJson
@@ -104,6 +105,13 @@ fun SettingsSheet(viewModel: TimetableViewModel, onDismiss: () -> Unit) {
         OutlinedTextField(backupText, { backupText = it }, label = { Text("粘贴备份 JSON 恢复") },
             modifier = Modifier.fillMaxWidth())
         Button(onClick = { viewModel.restoreBackup(backupText) }) { Text("恢复备份") }
+
+        Spacer(Modifier.height(4.dp))
+        Text("CSV 导入课程", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(csvText, { csvText = it },
+            label = { Text("格式：课程,教师,教室,星期,开始节次,连续节数[,周规则,备注]") },
+            modifier = Modifier.fillMaxWidth())
+        Button(onClick = { viewModel.importCsv(csvText) }) { Text("导入 CSV") }
 
         status?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
