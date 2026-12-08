@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glass.timetable.data.entity.Course
 import com.glass.timetable.ui.viewmodel.TimetableViewModel
 
@@ -49,6 +50,7 @@ private val periods = (1..8).toList()
 fun TimetableScreen(
     viewModel: TimetableViewModel
 ) {
+    val courses by viewModel.courses.collectAsStateWithLifecycle()
     var nav by remember { mutableIntStateOf(0) }
 
     Scaffold(
@@ -72,6 +74,12 @@ fun TimetableScreen(
                     icon = { Text("考试") },
                     label = { Text("考试") }
                 )
+                NavigationBarItem(
+                    selected = nav == 3,
+                    onClick = { nav = 3 },
+                    icon = { Text("统计") },
+                    label = { Text("统计") }
+                )
             }
         }
     ) { innerPadding ->
@@ -79,6 +87,7 @@ fun TimetableScreen(
             0 -> TimetableBody(viewModel, Modifier.padding(innerPadding))
             1 -> AssignmentScreen(viewModel)
             2 -> ExamScreen(viewModel)
+            3 -> StatsScreen(courses = courses, modifier = Modifier.padding(innerPadding))
         }
     }
 }

@@ -45,6 +45,7 @@ fun CourseEditSheet(
     var startPeriod by remember { mutableIntStateOf(existing?.startPeriod ?: 1) }
     var span by remember { mutableIntStateOf(existing?.periodSpan ?: 1) }
     var weekRule by remember { mutableIntStateOf(existing?.weekRule ?: 0) }
+    var credits by remember { mutableStateOf(existing?.credits?.takeIf { it > 0 }?.toString() ?: "") }
     var color by remember { mutableStateOf(existing?.colorHex ?: palette.first()) }
     var dayMenuOpen by remember { mutableStateOf(false) }
     var ruleMenuOpen by remember { mutableStateOf(false) }
@@ -125,6 +126,14 @@ fun CourseEditSheet(
             )
         }
         Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = credits,
+            onValueChange = { credits = it },
+            label = { Text("学分（如 3.0）") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
 
         Text("课程颜色")
         Spacer(Modifier.height(8.dp))
@@ -163,7 +172,8 @@ fun CourseEditSheet(
                             periodSpan = span,
                             weekRule = weekRule,
                             note = note.trim(),
-                            colorHex = color
+                            colorHex = color,
+                            credits = credits.toDoubleOrNull() ?: 0.0
                         )
                     )
                 }
