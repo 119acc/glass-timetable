@@ -20,9 +20,14 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,12 +52,51 @@ fun TimetableScreen(
         viewModel<androidx.lifecycle.AndroidViewModel>().getApplication()
     ))
 ) {
+    var nav by remember { mutableIntStateOf(0) }
+
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = nav == 0,
+                    onClick = { nav = 0 },
+                    icon = { Text("课表") },
+                    label = { Text("课表") }
+                )
+                NavigationBarItem(
+                    selected = nav == 1,
+                    onClick = { nav = 1 },
+                    icon = { Text("任务") },
+                    label = { Text("任务") }
+                )
+                NavigationBarItem(
+                    selected = nav == 2,
+                    onClick = { nav = 2 },
+                    icon = { Text("考试") },
+                    label = { Text("考试") }
+                )
+            }
+        }
+    ) { innerPadding ->
+        when (nav) {
+            0 -> TimetableBody(viewModel, Modifier.padding(innerPadding))
+            1 -> AssignmentScreen(viewModel)
+            2 -> ExamScreen(viewModel)
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun TimetableBody(viewModel: TimetableViewModel, modifier: Modifier) {
     val courses by viewModel.courses.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<Course?>(null) }
     var showSheet by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var tab by remember { mutableIntStateOf(0) }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(
                 brush = androidx.compose.ui.graphics.Brush.verticalGradient(
@@ -62,62 +106,26 @@ fun TimetableScreen(
                     )
                 )
             )
-            .padding(16.dp)
     ) {
-        Text(
-            text = "第 1 周 · 今日",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "Stage 1：Room 本地课表 · 点击课程查看 / 长按删除",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
-        )
-        Spacer(Modifier.height(16.dp))
-
-        Row(Modifier.fillMaxWidth()) {
-            Spacer(Modifier.width(40.dp))
-            days.forEach { day ->
-                Text(
-                    text = day,
-                    modifier = Modifier.weight(1f),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    style = MaterialTheme.typography.titleSmall
-                )
-            }
+        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                text = if (tab == 0) "周课表" else "今日",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+            TextButton(onClick = { showSettings = true }) { Text("设置") }
         }
-        Spacer(Modifier.height(8.dp))
 
-        periods.forEach { period ->
-            Row(
-                Modifier.fillMaxWidth().height(64.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = period.toString(),
-                    modifier = Modifier.width(40.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-                )
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    repeat(days.size) { dayIndex ->
-                        val course = courses.firstOrNull { course ->
-                            course.dayOfWeek == dayIndex + 1 && course.startPeriod == period
-                        }
-                        Box(Modifier.weight(1f).fillMaxSize().padding(2.dp)) {
-                            if (course != null) {
-                                GlassCourseCard(
-                                    course = course,
-                                    onClick = { editing = course; showSheet = true },
-                                    onLongClick = { viewModel.delete(course) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { tab = 0 }) { Text("周课表") }
+            TextButton(onClick = { tab = 1 }) { Text("今日") }
+        }
+
+        if (tab == 0) {
+            WeekGrid(courses = courses, onEdit = { editing = it; showSheet = true },
+                onDelete = { viewModel.delete(it) })
+        } else {
+            TodayScreen(courses = courses, modifier = Modifier.fillMaxSize())
         }
     }
 
@@ -137,6 +145,62 @@ fun TimetableScreen(
                     showSheet = false
                 }
             )
+        }
+    }
+
+    if (showSettings) {
+        ModalBottomSheet(onDismissRequest = { showSettings = false }) {
+            SettingsSheet(viewModel = viewModel, onDismiss = { showSettings = false })
+        }
+    }
+}
+
+@Composable
+private fun WeekGrid(
+    courses: List<Course>,
+    onEdit: (Course) -> Unit,
+    onDelete: (Course) -> Unit
+) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Spacer(Modifier.width(40.dp))
+        days.forEach { day ->
+            Text(
+                text = day,
+                modifier = Modifier.weight(1f),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                style = MaterialTheme.typography.titleSmall
+            )
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+
+    periods.forEach { period ->
+        Row(
+            Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = period.toString(),
+                modifier = Modifier.width(40.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+            )
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(days.size) { dayIndex ->
+                    val course = courses.firstOrNull { course ->
+                        course.dayOfWeek == dayIndex + 1 && course.startPeriod == period
+                    }
+                    Box(Modifier.weight(1f).fillMaxSize().padding(2.dp)) {
+                        if (course != null) {
+                            GlassCourseCard(
+                                course = course,
+                                onClick = { onEdit(course) },
+                                onLongClick = { onDelete(course) }
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
