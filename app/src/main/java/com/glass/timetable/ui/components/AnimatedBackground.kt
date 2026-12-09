@@ -60,13 +60,19 @@ fun AnimatedBackground(modifier: Modifier = Modifier) {
     }
 
     Canvas(modifier.fillMaxSize()) {
-        // 全幅微弱渐染：即便光斑暂时飘出可视区，玻璃磨砂面仍能透到色彩。
+        // 深色模式下主色是浅色调（tone 80 左右），同样的不透明度叠在深底上会把整页照成灰白，
+        // 玻璃和文字的对比全没了。按主题压一档光斑强度，深色下只留一点色彩倾向。
+        val glowScale = if (colors.isDark) 0.42f else 1f
+        // 先铺一层不透明底色。之前只画一条「首尾 alpha 0.05 / 0.04」的渐变，
+        // 两头是半透明的，深色主题下就漏出窗口的浅色底，整页变成灰白（白字直接看不见）。
+        drawRect(color = base)
+        // 再叠全幅微弱渐染：即便光斑暂时飘出可视区，玻璃磨砂面仍能透到色彩。
         drawRect(
             brush = Brush.verticalGradient(
                 colorStops = arrayOf(
-                    0f to primary.copy(alpha = 0.10f),
-                    0.5f to base,
-                    1f to tertiary.copy(alpha = 0.08f),
+                    0f to primary.copy(alpha = if (colors.isDark) 0.05f else 0.10f),
+                    0.5f to Color.Transparent,
+                    1f to tertiary.copy(alpha = if (colors.isDark) 0.04f else 0.08f),
                 ),
             ),
         )
@@ -87,9 +93,9 @@ fun AnimatedBackground(modifier: Modifier = Modifier) {
         }
 
         val turn = t * 6.28f
-        glow(primary.copy(alpha = 0.62f), 360f, lerp(-0.2f, 0.5f, t), lerp(-0.1f, 0.3f, t), 1f + sin(turn) * 0.12f)
-        glow(tertiary.copy(alpha = 0.52f), 320f, lerp(0.6f, 0.1f, t), lerp(0.4f, 0.9f, t), 1f + cos(turn) * 0.15f)
-        glow(secondary.copy(alpha = 0.46f), 300f, lerp(0.3f, 0.8f, t), lerp(0.7f, 0.2f, t), 1f + sin(turn + 1f) * 0.1f)
-        glow(primary.copy(alpha = 0.34f), 260f, lerp(0.8f, 0.4f, t), lerp(0.2f, 0.6f, t), 1f + cos(turn + 0.5f) * 0.13f)
+        glow(primary.copy(alpha = 0.62f * glowScale), 360f, lerp(-0.2f, 0.5f, t), lerp(-0.1f, 0.3f, t), 1f + sin(turn) * 0.12f)
+        glow(tertiary.copy(alpha = 0.52f * glowScale), 320f, lerp(0.6f, 0.1f, t), lerp(0.4f, 0.9f, t), 1f + cos(turn) * 0.15f)
+        glow(secondary.copy(alpha = 0.46f * glowScale), 300f, lerp(0.3f, 0.8f, t), lerp(0.7f, 0.2f, t), 1f + sin(turn + 1f) * 0.1f)
+        glow(primary.copy(alpha = 0.34f * glowScale), 260f, lerp(0.8f, 0.4f, t), lerp(0.2f, 0.6f, t), 1f + cos(turn + 0.5f) * 0.13f)
     }
 }
