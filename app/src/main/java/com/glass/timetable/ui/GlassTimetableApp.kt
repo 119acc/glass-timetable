@@ -12,6 +12,7 @@ import com.glass.timetable.ui.components.AnimatedBackground
 import com.glass.timetable.ui.stats.StatsScreen
 import com.glass.timetable.ui.tasks.TasksScreen
 import com.glass.timetable.ui.theme.GlassTimetableTheme
+import com.glass.timetable.ui.settings.AcademicSettingsScreen
 import com.glass.timetable.ui.settings.SettingsScreenHost
 import com.glass.timetable.ui.timetable.TimetableScreen
 import com.glass.timetable.ui.today.TodayScreen
@@ -46,7 +47,12 @@ fun GlassTimetableApp() {
                     MochiNavHost(nav, Modifier.fillMaxSize()) { route ->
                         when (route) {
                             "home" -> HomeTabs(vm, onOpenSettings = { nav.push("settings") })
-                            "settings" -> SettingsScreenHost(vm, onBack = { nav.pop() })
+                            "settings" -> SettingsScreenHost(
+                                vm,
+                                onBack = { nav.pop() },
+                                onManageAcademic = { nav.push("academic") },
+                            )
+                            "academic" -> AcademicSettingsScreen(vm, onBack = { nav.pop() })
                             else -> Text("未找到页面")
                         }
                     }

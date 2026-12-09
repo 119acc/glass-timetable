@@ -36,8 +36,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import com.glass.timetable.BuildConfig
 import com.glass.timetable.data.AcademicParser
+import com.glass.timetable.data.CourseImportResult
 import com.glass.timetable.data.CsvParser
-import com.glass.timetable.data.IcsExporter
 import com.glass.timetable.ui.theme.ThemePalette
 import com.glass.timetable.viewmodel.TimetableViewModel
 import kotlinx.collections.immutable.persistentListOf
@@ -58,12 +58,12 @@ import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
 
 @Composable
-fun SettingsScreenHost(vm: TimetableViewModel, onBack: () -> Unit) {
-    SettingsScreen(vm, onBack)
+fun SettingsScreenHost(vm: TimetableViewModel, onBack: () -> Unit, onManageAcademic: () -> Unit) {
+    SettingsScreen(vm, onBack, onManageAcademic)
 }
 
 @Composable
-private fun SettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
+private fun SettingsScreen(vm: TimetableViewModel, onBack: () -> Unit, onManageAcademic: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -72,8 +72,10 @@ private fun SettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
     val reduceMotion by vm.settings.reduceMotion.collectAsState()
     val remindersEnabled by vm.settings.remindersEnabled.collectAsState()
     val reminderLead by vm.settings.reminderLead.collectAsState()
+    val activeSemester by vm.activeSemester.collectAsState()
 
     var pasteState by remember { mutableStateOf<PasteState?>(null) }
+    var pendingImport by remember { mutableStateOf<CourseImportResult?>(null) }
     val notifEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
     val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
         (context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true)
@@ -83,6 +85,20 @@ private fun SettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
         title = "设置",
         navigationIcon = { MochiBackButton(onClick = onBack) },
     ) {
+        item {
+            MochiListSection(header = "课表") {
+                MochiListCard {
+                    MochiListRow(
+                        "学期与作息",
+                        value = activeSemester?.name.orEmpty(),
+                        subtitle = "新建、切换学期，编辑上课节次",
+                        chevron = true,
+                        onClick = onManageAcademic,
+                    )
+                }
+            }
+        }
+
         // —— 外观 ——
         item {
             MochiListSection(header = "外观") {
@@ -162,10 +178,14 @@ private fun SettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
             MochiListSection(header = "数据与导入导出", footer = "所有数据仅保存在本地") {
                 MochiListCard {
                     MochiListButton("导出备份 (JSON)", onClick = {
-                        copyText(context, "glass-backup.json", vm.exportBackup(), "备份已复制到剪贴板")
+                        scope.launch {
+                            val backup = vm.exportBackup()
+                            if (backup.isBlank()) toast(context, "导出失败：暂无可备份数据")
+                            else copyText(context, "glass-backup.json", backup, "完整备份已复制到剪贴板")
+                        }
                     })
                     MochiListButton("导入备份 (JSON)", onClick = {
-                        pasteState = PasteState("导入备份", "粘贴 JSON 备份内容") { text ->
+                        pasteState = PasteState("导入备份", "粘贴 JSON；恢复会替换本机全部数据") { text ->
                             scope.launch {
                                 val ok = vm.importBackup(text)
                                 toast(context, if (ok) "导入成功" else "导入失败：格式错误")
@@ -177,9 +197,11 @@ private fun SettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
                             val semId = vm.activeSemester.value?.id
                             if (semId == null) { toast(context, "请先创建学期"); return@PasteState }
                             val parsed = AcademicParser.parse(text, semId)
-                            if (parsed.isEmpty()) { toast(context, "未识别到课程，请检查格式"); return@PasteState }
-                            vm.replaceCourses(parsed)
-                            toast(context, "已导入 ${parsed.size} 条课程")
+                            if (parsed.courses.isEmpty()) {
+                                toast(context, "未识别到课程，请检查格式（跳过 ${parsed.skippedRows} 行）")
+                                return@PasteState
+                            }
+                            pendingImport = parsed
                         }
                     })
                     MochiListButton("导入 CSV / TSV 课表", onClick = {
@@ -187,17 +209,19 @@ private fun SettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
                             val semId = vm.activeSemester.value?.id
                             if (semId == null) { toast(context, "请先创建学期"); return@PasteState }
                             val parsed = CsvParser.parse(text, semId)
-                            if (parsed.isEmpty()) { toast(context, "未识别到课程，请检查格式"); return@PasteState }
-                            vm.replaceCourses(parsed)
-                            toast(context, "已导入 ${parsed.size} 条课程")
+                            if (parsed.courses.isEmpty()) {
+                                toast(context, "未识别到课程，请检查格式（跳过 ${parsed.skippedRows} 行）")
+                                return@PasteState
+                            }
+                            pendingImport = parsed
                         }
                     })
                     MochiListButton("导出课表到日历 (.ics)", onClick = {
-                        val sem = vm.activeSemester.value
-                        if (sem == null) { toast(context, "暂无学期"); return@MochiListButton }
-                        val ics = IcsExporter.exportCourses(sem, vm.courses.value, vm.periods.value) +
-                            IcsExporter.exportExams(vm.exams.value).substringAfter("\r\n").substringAfter("\n")
-                        shareText(context, "glass-timetable.ics", ics)
+                        scope.launch {
+                            val ics = vm.exportCalendar()
+                            if (ics.isBlank()) toast(context, "暂无学期或导出失败")
+                            else shareText(context, "glass-timetable.ics", ics)
+                        }
                     })
                 }
             }
@@ -236,6 +260,48 @@ private fun SettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
             onDismiss = { pasteState = null },
             onConfirm = { text -> pasteState = null; st.onConfirm(text) },
         )
+    }
+
+    pendingImport?.let { result ->
+        val actions = persistentListOf(
+            MochiDialogAction("取消", MochiDialogActionRole.Cancel) { pendingImport = null },
+            MochiDialogAction("替换当前课表", MochiDialogActionRole.Destructive) {
+                pendingImport = null
+                scope.launch {
+                    val ok = vm.importCourses(result.courses, replaceExisting = true)
+                    toast(context, if (ok) "已替换为 ${result.courses.size} 条排课" else "导入失败，原课表未修改")
+                }
+            },
+            MochiDialogAction("合并导入", MochiDialogActionRole.Primary) {
+                pendingImport = null
+                scope.launch {
+                    val ok = vm.importCourses(result.courses, replaceExisting = false)
+                    toast(context, if (ok) "已合并 ${result.courses.size} 条排课" else "导入失败，请重试")
+                }
+            },
+        )
+        ui.feice.mochi.basic.MochiDialog(true, { pendingImport = null }, "确认导入", actions) {
+            Text("识别到 ${result.courses.size} 条排课，当前学期已有 ${vm.courses.value.size} 条。")
+            if (result.skippedRows > 0) {
+                Text(
+                    "有 ${result.skippedRows} 行格式不完整，未导入。",
+                    Modifier.padding(top = 8.dp),
+                    color = MochiTheme.colorScheme.error,
+                )
+            }
+            Text(
+                "合并会保留现有课程；替换会先清空当前学期的课程。",
+                Modifier.padding(top = 8.dp),
+                color = MochiTheme.colorScheme.onSurfaceVariant,
+            )
+            result.courses.take(3).forEach { course ->
+                Text(
+                    "${course.name} · 周${course.weekday} · ${course.startPeriod}-${course.endPeriod}节",
+                    Modifier.padding(top = 6.dp),
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

@@ -17,6 +17,9 @@ interface HomeworkDao {
     @Query("SELECT * FROM homework WHERE done = 0 AND dueAt > 0 ORDER BY dueAt ASC")
     fun observeUpcoming(): Flow<List<Homework>>
 
+    @Query("SELECT * FROM homework ORDER BY id")
+    suspend fun listAll(): List<Homework>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(homework: Homework): Long
 
@@ -31,4 +34,13 @@ interface HomeworkDao {
 
     @Query("DELETE FROM homework WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("UPDATE homework SET courseId = NULL WHERE courseId = :courseId")
+    suspend fun clearCourseReference(courseId: Long)
+
+    @Query("UPDATE homework SET courseId = NULL WHERE courseId IN (SELECT id FROM courses WHERE semesterId = :semesterId)")
+    suspend fun clearCourseReferencesBySemester(semesterId: Long)
+
+    @Query("DELETE FROM homework")
+    suspend fun clear()
 }

@@ -27,6 +27,7 @@ class GlassApp : Application() {
         instance = this
         val db = AppDatabase.get(this)
         repository = TimetableRepository(
+            database = db,
             courseDao = db.courseDao(),
             semesterDao = db.semesterDao(),
             periodDao = db.periodDao(),
@@ -43,12 +44,8 @@ class GlassApp : Application() {
     private suspend fun seedIfEmpty() {
         if (!settings.seeded.first()) {
             if (repository.getActiveSemester() == null) {
-                val sem = DefaultData.defaultSemester()
-                val semId = repository.upsertSemester(sem)
+                repository.upsertSemester(DefaultData.defaultSemester())
                 repository.replacePeriods(DefaultData.defaultPeriods())
-                repository.insertCourses(DefaultData.sampleCourses(semId))
-                DefaultData.sampleHomework().forEach { repository.upsertHomework(it) }
-                DefaultData.sampleExams().forEach { repository.upsertExam(it) }
             }
             settings.markSeeded()
         }

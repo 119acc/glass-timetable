@@ -17,8 +17,8 @@ class ReminderReceiver : BroadcastReceiver() {
         val text = intent.getStringExtra(ReminderScheduler.EXTRA_TEXT) ?: ""
         val id = intent.getIntExtra(ReminderScheduler.EXTRA_ID, Random.nextInt(1000, 9000))
 
-        val appContext = context.applicationContext
-        (appContext as? GlassApp)?.reminderScheduler?.createChannel()
+        val app = context.applicationContext as? GlassApp
+        app?.reminderScheduler?.createChannel()
 
         val tap = PendingIntent.getActivity(
             context, id,
@@ -43,5 +43,8 @@ class ReminderReceiver : BroadcastReceiver() {
         runCatching {
             androidx.core.app.NotificationManagerCompat.from(context).notify(id, notif)
         }
+
+        // 当前提醒已经消费，立即排入该课程的下一次发生及最新作业/考试。
+        app?.reminderScheduler?.rescheduleAsync()
     }
 }

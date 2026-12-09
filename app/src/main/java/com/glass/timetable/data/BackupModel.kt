@@ -10,10 +10,13 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 data class BackupModel(
-    val version: Int = 1,
+    val version: Int = 3,
     val exportedAt: Long = System.currentTimeMillis(),
     val app: String = "glass-timetable",
+    /** v1/v2 的活动学期字段，保留用于向后兼容。 */
     val semester: SemesterDto,
+    /** v3 起保存全部学期；为空时按旧备份恢复单个 semester。 */
+    val semesters: List<SemesterDto> = emptyList(),
     val periods: List<PeriodDto>,
     val courses: List<CourseDto>,
     val homework: List<HomeworkDto>,
@@ -25,6 +28,8 @@ data class SemesterDto(
     val name: String,
     val startDate: Long,
     val totalWeeks: Int,
+    val key: String = "",
+    val isActive: Boolean = false,
 )
 
 @Serializable
@@ -50,6 +55,9 @@ data class CourseDto(
     val note: String = "",
     val color: Int = 0,
     val credits: Float = 0f,
+    /** 导出时的稳定关联键；恢复后会被映射为新的数据库 id。 */
+    val key: String = "",
+    val semesterKey: String = "",
 )
 
 @Serializable
@@ -60,6 +68,7 @@ data class HomeworkDto(
     val note: String = "",
     val done: Boolean = false,
     val priority: Int = 1,
+    val courseKey: String? = null,
 )
 
 @Serializable
@@ -71,6 +80,7 @@ data class ExamDto(
     val startTime: String = "",
     val endTime: String = "",
     val note: String = "",
+    val courseKey: String? = null,
 )
 
 object BackupModelMapper {
@@ -79,17 +89,16 @@ object BackupModelMapper {
     fun encode(model: BackupModel): String = json.encodeToString(BackupModel.serializer(), model)
     fun decode(text: String): BackupModel = json.decodeFromString(BackupModel.serializer(), text)
 
-    fun BackupModel.toEntities(): Triple<Semester, List<Period>, Map<String, Long>> {
-        val sem = Semester(name = semester.name, startDate = semester.startDate, totalWeeks = semester.totalWeeks)
-        val periods = periods.map { Period(it.number, it.startTime, it.endTime, it.label) }
-        return Triple(sem, periods, emptyMap())
-    }
-
-    fun Semester.toDto() = SemesterDto(name, startDate, totalWeeks)
+    fun Semester.toDto() = SemesterDto(name, startDate, totalWeeks, id.toString(), isActive)
     fun Period.toDto() = PeriodDto(number, startTime, endTime, label)
-    fun Course.toDto() = CourseDto(name, teacher, classroom, weekday, startPeriod, endPeriod, weekStart, weekEnd, weekParity, extraWeeks, note, color, credits)
-    fun Homework.toDto(courseName: String?) = HomeworkDto(title, courseName, dueAt, note, done, priority)
-    fun Exam.toDto(courseName: String?) = ExamDto(title, courseName, classroom, date, startTime, endTime, note)
+    fun Course.toDto() = CourseDto(
+        name, teacher, classroom, weekday, startPeriod, endPeriod, weekStart, weekEnd,
+        weekParity, extraWeeks, note, color, credits, key = id.toString(), semesterKey = semesterId.toString(),
+    )
+    fun Homework.toDto(courseName: String?) =
+        HomeworkDto(title, courseName, dueAt, note, done, priority, courseId?.toString())
+    fun Exam.toDto(courseName: String?) =
+        ExamDto(title, courseName, classroom, date, startTime, endTime, note, courseId?.toString())
 
     fun CourseDto.toEntity(semesterId: Long) = Course(
         semesterId = semesterId, name = name, teacher = teacher, classroom = classroom,

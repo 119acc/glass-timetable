@@ -7,157 +7,164 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import androidx.core.app.NotificationManagerCompat
 import com.glass.timetable.GlassApp
 import com.glass.timetable.data.TimetableRepository
 import com.glass.timetable.data.WeekUtils
 import com.glass.timetable.data.entity.Course
+import com.glass.timetable.data.entity.Period
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.Calendar
 
-/**
- * 上课 / 作业提醒调度：用 AlarmManager 精确唤醒，由 [ReminderReceiver] 弹出通知。
- * 每次数据变更后调用 [reschedule] 重算（先取消旧闹钟再排新的）。
- */
+/** 上课、作业和考试提醒。每次触发后由 [ReminderReceiver] 再次滚动调度。 */
 class ReminderScheduler(
     private val context: Context,
     private val repo: TimetableRepository,
 ) {
     private val app: GlassApp get() = context.applicationContext as GlassApp
     private val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-    private val nm = NotificationManagerCompat.from(context)
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val rescheduleMutex = Mutex()
 
     fun createChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val mgr = context.getSystemService(NotificationManager::class.java)
-        if (mgr.getNotificationChannel(CHANNEL_ID) == null) {
-            val ch = NotificationChannel(CHANNEL_ID, "课程提醒", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "上课与作业截止提醒"
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            val channel = NotificationChannel(CHANNEL_ID, "课程提醒", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "上课、作业截止与考试开始提醒"
                 enableVibration(true)
             }
-            mgr.createNotificationChannel(ch)
+            manager.createNotificationChannel(channel)
         }
     }
 
-    /** 异步触发重算（不阻塞调用方）。 */
     fun rescheduleAsync() {
         scope.launch { runCatching { reschedule() } }
     }
 
-    suspend fun reschedule() {
+    suspend fun reschedule() = rescheduleMutex.withLock {
         createChannel()
-        cancelAll()
-        val settings = app.settings
-        if (!settings.remindersEnabled.first()) return
-        val lead = settings.reminderLead.first().coerceAtLeast(0)
-        val sem = repo.getActiveSemester() ?: return
-        val periods = repo.listPeriods().associateBy { it.number }
-        val courses = repo.listCourses(sem.id)
-        val now = System.currentTimeMillis()
+        cancelStoredAlarms()
+        val scheduledCodes = mutableSetOf<Int>()
+        try {
+            val settings = app.settings
+            if (!settings.remindersEnabled.first()) return@withLock
+            val lead = settings.reminderLead.first().coerceAtLeast(0)
+            val semester = repo.getActiveSemester() ?: return@withLock
+            val periods = repo.listPeriods().associateBy { it.number }
+            val now = System.currentTimeMillis()
 
-        // 课程：取未来 3 周内该课最早一次发生
-        val currentWeek = WeekUtils.currentWeek(sem.startDate, sem.totalWeeks)
-        for (c in courses) {
-            val next = nextOccurrence(c, periods, sem.startDate, currentWeek, now) ?: continue
-            val trigger = next.first - lead * 60_000L
-            if (trigger <= now) continue
-            scheduleExact(
-                requestCode = COURSE_BASE + c.id.toInt(),
-                trigger = trigger,
-                title = "即将上课：${c.name}",
-                text = buildString {
-                    append(next.second)
-                    if (c.classroom.isNotBlank()) append(" · ${c.classroom}")
-                    if (c.teacher.isNotBlank()) append(" · ${c.teacher}")
-                },
-            )
-        }
+            for (course in repo.listCourses(semester.id)) {
+                val next = nextCourseReminder(
+                    course = course,
+                    periods = periods,
+                    semesterStart = semester.startDate,
+                    totalWeeks = semester.totalWeeks,
+                    now = now,
+                    leadMinutes = lead,
+                ) ?: continue
+                scheduleExact(
+                    requestCode = COURSE_BASE + course.id.toInt(),
+                    trigger = next.first,
+                    title = "即将上课：${course.name}",
+                    text = buildString {
+                        append(next.second)
+                        if (course.classroom.isNotBlank()) append(" · ${course.classroom}")
+                        if (course.teacher.isNotBlank()) append(" · ${course.teacher}")
+                    },
+                    scheduledCodes = scheduledCodes,
+                )
+            }
 
-        // 作业：截止前提醒
-        for (h in repo.observeHomework().first()) {
-            if (h.done || h.dueAt <= 0) continue
-            val trigger = h.dueAt - lead * 60_000L
-            if (trigger <= now) continue
-            scheduleExact(
-                requestCode = HOMEWORK_BASE + h.id.toInt(),
-                trigger = trigger,
-                title = "作业即将截止：${h.title}",
-                text = h.note.ifBlank { "记得完成哦" },
-            )
+            for (homework in repo.observeHomework().first()) {
+                if (homework.done || homework.dueAt <= 0) continue
+                val trigger = homework.dueAt - lead * 60_000L
+                if (trigger <= now) continue
+                scheduleExact(
+                    requestCode = HOMEWORK_BASE + homework.id.toInt(),
+                    trigger = trigger,
+                    title = "作业即将截止：${homework.title}",
+                    text = homework.note.ifBlank { "记得完成哦" },
+                    scheduledCodes = scheduledCodes,
+                )
+            }
+
+            for (exam in repo.observeExams().first()) {
+                val startMinute = WeekUtils.parseTime(exam.startTime).takeIf { it >= 0 } ?: (9 * 60)
+                val examStart = Calendar.getInstance().run {
+                    timeInMillis = exam.date
+                    set(Calendar.HOUR_OF_DAY, startMinute / 60)
+                    set(Calendar.MINUTE, startMinute % 60)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                    timeInMillis
+                }
+                val trigger = examStart - lead * 60_000L
+                if (trigger <= now) continue
+                scheduleExact(
+                    requestCode = EXAM_BASE + exam.id.toInt(),
+                    trigger = trigger,
+                    title = "考试即将开始：${exam.title}",
+                    text = buildString {
+                        append("${WeekUtils.dateText(examStart)} ${exam.startTime.ifBlank { "09:00" }}")
+                        if (exam.classroom.isNotBlank()) append(" · ${exam.classroom}")
+                    },
+                    scheduledCodes = scheduledCodes,
+                )
+            }
+        } finally {
+            prefs.edit().putStringSet(KEY_SCHEDULED_CODES, scheduledCodes.map(Int::toString).toSet()).apply()
         }
     }
 
-    private fun nextOccurrence(
-        c: Course,
-        periods: Map<Int, com.glass.timetable.data.entity.Period>,
-        semesterStart: Long,
-        startWeek: Int,
-        now: Long,
-    ): Pair<Long, String>? {
-        val period = periods[c.startPeriod] ?: return null
-        val startMin = WeekUtils.parseTime(period.startTime)
-        if (startMin < 0) return null
-        for (w in startWeek..(startWeek + 2)) {
-            if (w < c.weekStart || w > c.weekEnd) {
-                val extras = c.extraWeeks.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
-                if (w !in extras) continue
-            }
-            if (!c.occursInWeek(w)) continue
-            val day = WeekUtils.weekMonday(semesterStart, w) + (c.weekday - 1).toLong() * 86400_000
-            val cal = Calendar.getInstance().apply {
-                timeInMillis = day
-                set(Calendar.HOUR_OF_DAY, startMin / 60)
-                set(Calendar.MINUTE, startMin % 60)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }
-            if (cal.timeInMillis > now) {
-                return cal.timeInMillis to "${WeekUtils.dateText(cal.timeInMillis)} ${period.startTime}"
-            }
-        }
-        return null
-    }
-
-    private fun scheduleExact(requestCode: Int, trigger: Long, title: String, text: String) {
+    private fun scheduleExact(
+        requestCode: Int,
+        trigger: Long,
+        title: String,
+        text: String,
+        scheduledCodes: MutableSet<Int>,
+    ) {
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             action = ACTION_REMIND
             putExtra(EXTRA_ID, requestCode)
             putExtra(EXTRA_TITLE, title)
             putExtra(EXTRA_TEXT, text)
         }
-        val pi = PendingIntent.getBroadcast(
+        val pendingIntent = PendingIntent.getBroadcast(
             context, requestCode, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
-        if (canExact) {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi)
-        } else {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi)
+        try {
+            if (canExact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pendingIntent)
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pendingIntent)
+            scheduledCodes += requestCode
+        } catch (_: SecurityException) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pendingIntent)
+            scheduledCodes += requestCode
         }
     }
 
-    private fun cancelAll() {
-        for (kind in intArrayOf(COURSE_BASE, HOMEWORK_BASE)) {
-            // 已排过的 ID 区间：简单按实体 id 上限清理（id 递增，扫一个足够大的窗口）
-            for (i in 0 until 10_000) {
-                val code = kind + i
-                val pi = PendingIntent.getBroadcast(
-                    context, code,
-                    Intent(context, ReminderReceiver::class.java).apply { action = ACTION_REMIND },
-                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
-                )
-                if (pi != null) {
-                    am.cancel(pi)
-                    pi.cancel()
-                } else if (i > 200) break
-            }
-        }
+    private fun cancelStoredAlarms() {
+        val codes = prefs.getStringSet(KEY_SCHEDULED_CODES, emptySet()).orEmpty()
+        codes.mapNotNull(String::toIntOrNull).forEach(::cancelAlarm)
+        prefs.edit().remove(KEY_SCHEDULED_CODES).apply()
+    }
+
+    private fun cancelAlarm(requestCode: Int) {
+        val pendingIntent = PendingIntent.getBroadcast(
+            context, requestCode,
+            Intent(context, ReminderReceiver::class.java).apply { action = ACTION_REMIND },
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        ) ?: return
+        am.cancel(pendingIntent)
+        pendingIntent.cancel()
     }
 
     companion object {
@@ -166,7 +173,41 @@ class ReminderScheduler(
         const val EXTRA_ID = "extra_id"
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_TEXT = "extra_text"
+        private const val PREFS_NAME = "glass_reminder_schedule"
+        private const val KEY_SCHEDULED_CODES = "scheduled_codes"
         private const val COURSE_BASE = 1_000_000
         private const val HOMEWORK_BASE = 2_000_000
+        private const val EXAM_BASE = 3_000_000
     }
+}
+
+/** 找到整个学期内下一条仍在未来的课程提醒，而不是只搜索未来三周。 */
+internal fun nextCourseReminder(
+    course: Course,
+    periods: Map<Int, Period>,
+    semesterStart: Long,
+    totalWeeks: Int,
+    now: Long,
+    leadMinutes: Int,
+): Pair<Long, String>? {
+    val period = periods[course.startPeriod] ?: return null
+    val startMinute = WeekUtils.parseTime(period.startTime)
+    if (startMinute < 0) return null
+    val firstWeek = WeekUtils.currentWeek(semesterStart, totalWeeks, now)
+    for (week in firstWeek..totalWeeks) {
+        if (!course.occursInWeek(week)) continue
+        val classTime = Calendar.getInstance().apply {
+            timeInMillis = WeekUtils.weekMonday(semesterStart, week)
+            add(Calendar.DAY_OF_YEAR, course.weekday - 1)
+            set(Calendar.HOUR_OF_DAY, startMinute / 60)
+            set(Calendar.MINUTE, startMinute % 60)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val trigger = classTime - leadMinutes.coerceAtLeast(0) * 60_000L
+        if (trigger > now) {
+            return trigger to "${WeekUtils.dateText(classTime)} ${period.startTime}"
+        }
+    }
+    return null
 }

@@ -17,6 +17,9 @@ interface ExamDao {
     @Query("SELECT * FROM exams WHERE date >= :from ORDER BY date ASC, startTime ASC")
     fun observeFrom(from: Long): Flow<List<Exam>>
 
+    @Query("SELECT * FROM exams ORDER BY id")
+    suspend fun listAll(): List<Exam>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(exam: Exam): Long
 
@@ -31,4 +34,13 @@ interface ExamDao {
 
     @Query("DELETE FROM exams WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("UPDATE exams SET courseId = NULL WHERE courseId = :courseId")
+    suspend fun clearCourseReference(courseId: Long)
+
+    @Query("UPDATE exams SET courseId = NULL WHERE courseId IN (SELECT id FROM courses WHERE semesterId = :semesterId)")
+    suspend fun clearCourseReferencesBySemester(semesterId: Long)
+
+    @Query("DELETE FROM exams")
+    suspend fun clear()
 }

@@ -1,19 +1,28 @@
 package com.glass.timetable.data
 
+import java.time.Instant
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.Calendar
 import java.util.Locale
 
 object WeekUtils {
     /** 给定学期起始（第 1 周周一 00:00）与总周数，计算今天是第几周（1-based），越界夹紧。 */
     fun currentWeek(startDate: Long, totalWeeks: Int, now: Long = System.currentTimeMillis()): Int {
-        val weekMillis = 7L * 24 * 3600 * 1000
-        val week = ((now - startDate) / weekMillis).toInt() + 1
+        val zone = ZoneId.systemDefault()
+        val start = Instant.ofEpochMilli(startDate).atZone(zone).toLocalDate()
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val week = ChronoUnit.WEEKS.between(start, today).toInt() + 1
         return week.coerceIn(1, totalWeeks)
     }
 
-    /** 返回第 week 周的周一 00:00 epoch millis。 */
-    fun weekMonday(startDate: Long, week: Int): Long =
-        startDate + (week - 1).toLong() * 7 * 24 * 3600 * 1000
+    /** 返回第 week 周的周一 00:00 epoch millis，按本地日历处理夏令时。 */
+    fun weekMonday(startDate: Long, week: Int): Long {
+        val zone = ZoneId.systemDefault()
+        return Instant.ofEpochMilli(startDate).atZone(zone).toLocalDate()
+            .plusWeeks((week - 1).toLong())
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+    }
 
     /** 1=周一 .. 7=周日。 */
     fun weekdayOf(millis: Long): Int {
@@ -39,6 +48,7 @@ object WeekUtils {
         if (parts.size != 2) return -1
         val h = parts[0].toIntOrNull() ?: return -1
         val m = parts[1].toIntOrNull() ?: return -1
+        if (h !in 0..23 || m !in 0..59) return -1
         return h * 60 + m
     }
 
@@ -49,6 +59,17 @@ object WeekUtils {
 
     fun startOfDay(millis: Long): Long {
         val c = Calendar.getInstance().apply { timeInMillis = millis }
+        c.set(Calendar.HOUR_OF_DAY, 0)
+        c.set(Calendar.MINUTE, 0)
+        c.set(Calendar.SECOND, 0)
+        c.set(Calendar.MILLISECOND, 0)
+        return c.timeInMillis
+    }
+
+    fun startOfWeek(millis: Long): Long {
+        val c = Calendar.getInstance().apply { timeInMillis = millis }
+        c.firstDayOfWeek = Calendar.MONDAY
+        c.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
         c.set(Calendar.HOUR_OF_DAY, 0)
         c.set(Calendar.MINUTE, 0)
         c.set(Calendar.SECOND, 0)

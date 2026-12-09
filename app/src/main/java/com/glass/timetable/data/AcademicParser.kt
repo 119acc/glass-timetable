@@ -2,12 +2,14 @@ package com.glass.timetable.data
 
 import com.glass.timetable.data.entity.Course
 
+data class CourseImportResult(
+    val courses: List<Course>,
+    val skippedRows: Int,
+)
+
 /**
- * 教务系统课表导入：尽力解析粘贴的 HTML / 文本表格。
- * 支持两种常见形态：
- * 1) 带表头的 CSV/TSV：课程名,教师,教室,星期,起始节,结束节,起始周,结束周,单双周
- * 2) 教务 HTML：剥掉标签后按行解析（清华 / 北大 / 正方等导出的文本表格）
- * 无法识别时返回空列表，由调用方提示。
+ * 教务 HTML、文本表格及 CSV/TSV 导入。
+ * 有表头时按常见中英文字段名定位列；无表头时兼容固定的九列格式。
  */
 object AcademicParser {
 
@@ -15,88 +17,152 @@ object AcademicParser {
         0xFFE57373, 0xFF81C784, 0xFF64B5F6, 0xFFFFB74D, 0xFFBA68C8, 0xFF4DD0E1,
     )
 
-    fun parse(text: String, semesterId: Long): List<Course> {
+    fun parse(text: String, semesterId: Long): CourseImportResult {
         val rows = extractRows(text)
-        if (rows.isEmpty()) return emptyList()
+        if (rows.isEmpty()) return CourseImportResult(emptyList(), 0)
+
+        val headerIndex = rows.indexOfFirst { row ->
+            column(row, nameHeaders) >= 0 && column(row, weekdayHeaders) >= 0
+        }
+        val header = rows.getOrNull(headerIndex)
+        val nameColumn = if (header != null) column(header, nameHeaders) else 0
+        val teacherColumn = if (header != null) column(header, teacherHeaders) else 1
+        val roomColumn = if (header != null) column(header, roomHeaders) else 2
+        val weekdayColumn = if (header != null) column(header, weekdayHeaders) else 3
+        val startPeriodColumn = if (header != null) column(header, startPeriodHeaders) else 4
+        val endPeriodColumn = if (header != null) column(header, endPeriodHeaders) else 5
+        val weekStartColumn = if (header != null) column(header, weekStartHeaders) else 6
+        val weekEndColumn = if (header != null) column(header, weekEndHeaders) else 7
+        val parityColumn = if (header != null) column(header, parityHeaders) else 8
 
         val parsed = mutableListOf<Course>()
-        var colorIdx = 0
         val colorByName = HashMap<String, Int>()
+        var skippedRows = 0
+        for (index in (headerIndex + 1).coerceAtLeast(0) until rows.size) {
+            val row = rows[index]
+            if (row.all { it.isBlank() }) continue
+            val name = row.cell(nameColumn)
+            if (name.isBlank() || normalize(name) in skipHeaders) continue
 
-        for (row in rows) {
-            if (row.size < 5) continue
-            val name = row[0].trim()
-            if (name.isBlank() || name in skipHeaders) continue
-            val teacher = row.getOrNull(1).orEmpty().trim()
-            val room = row.getOrNull(2).orEmpty().trim()
-            val weekday = parseInt(row.getOrNull(3)) ?: continue
-            val startP = parseInt(row.getOrNull(4)) ?: continue
-            val endP = parseInt(row.getOrNull(5)) ?: startP
-            val weekStart = parseInt(row.getOrNull(6)) ?: 1
-            val weekEnd = parseInt(row.getOrNull(7)) ?: 20
-            val parity = parseInt(row.getOrNull(8)) ?: 0
-            if (weekday !in 1..7 || startP < 1) continue
-            val color = colorByName.getOrPut(name) { palette[colorIdx++ % palette.size].toInt() }
+            val weekday = parseWeekday(row.cell(weekdayColumn))
+            val startPeriod = numbers(row.cell(startPeriodColumn)).firstOrNull()
+            val endPeriod = if (endPeriodColumn >= 0 && endPeriodColumn == startPeriodColumn) {
+                numbers(row.cell(endPeriodColumn)).getOrNull(1) ?: startPeriod
+            } else {
+                numbers(row.cell(endPeriodColumn)).firstOrNull() ?: startPeriod
+            }
+            val weekStart = numbers(row.cell(weekStartColumn)).firstOrNull() ?: 1
+            val weekEnd = if (weekEndColumn >= 0 && weekEndColumn == weekStartColumn) {
+                numbers(row.cell(weekEndColumn)).getOrNull(1) ?: weekStart
+            } else {
+                numbers(row.cell(weekEndColumn)).firstOrNull() ?: 20
+            }
+            if (weekday == null || startPeriod == null || endPeriod == null ||
+                startPeriod < 1 || endPeriod < startPeriod || weekStart < 1 || weekEnd < weekStart
+            ) {
+                skippedRows++
+                continue
+            }
+
+            val color = colorByName.getOrPut(name) {
+                palette[colorByName.size % palette.size].toInt()
+            }
             parsed += Course(
                 semesterId = semesterId,
                 name = name,
-                teacher = teacher,
-                classroom = room,
+                teacher = row.cell(teacherColumn),
+                classroom = row.cell(roomColumn),
                 weekday = weekday,
-                startPeriod = startP,
-                endPeriod = endP.coerceAtLeast(startP),
-                weekStart = weekStart.coerceIn(1, weekEnd),
-                weekEnd = weekEnd.coerceAtLeast(weekStart),
-                weekParity = parity.coerceIn(0, 2),
+                startPeriod = startPeriod,
+                endPeriod = endPeriod,
+                weekStart = weekStart,
+                weekEnd = weekEnd,
+                weekParity = parseParity(row.cell(parityColumn)),
                 color = color,
             )
         }
-        return parsed
+        return CourseImportResult(parsed, skippedRows)
     }
 
     private fun extractRows(text: String): List<List<String>> {
-        // 去掉 HTML 标签，保留单元格分隔
         val stripped = text
             .replace(Regex("(?i)</tr>"), "\n")
             .replace(Regex("(?i)</t[dh]>"), "\t")
             .replace(Regex("<[^>]+>"), "")
             .replace("&nbsp;", " ")
-        val lines = stripped.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.toList()
-        return lines.map { line ->
-            when {
-                line.contains("\t") -> line.split("\t").map { it.trim() }
-                line.contains(",") -> splitCsv(line)
-                line.contains("，") -> line.split("，").map { it.trim() }
-                else -> line.split(Regex("\\s{2,}")).map { it.trim() }
-            }.filter { it.isNotEmpty() }
-        }
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+        return stripped.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .map { line ->
+                when {
+                    line.contains("\t") -> splitDelimited(line, '\t')
+                    line.contains(",") -> splitDelimited(line, ',')
+                    line.contains("，") -> line.split("，").map { it.trim() }
+                    else -> line.split(Regex("\\s{2,}")).map { it.trim() }
+                }
+            }
+            .toList()
     }
 
-    private fun splitCsv(line: String): List<String> {
+    private fun splitDelimited(line: String, delimiter: Char): List<String> {
         val out = mutableListOf<String>()
-        val cur = StringBuilder()
+        val current = StringBuilder()
         var inQuote = false
-        for (ch in line) {
+        var index = 0
+        while (index < line.length) {
+            val char = line[index]
             when {
-                ch == '"' -> inQuote = !inQuote
-                ch == ',' && !inQuote -> { out += cur.toString().trim(); cur.clear() }
-                else -> cur.append(ch)
+                char == '"' && inQuote && line.getOrNull(index + 1) == '"' -> {
+                    current.append('"')
+                    index++
+                }
+                char == '"' -> inQuote = !inQuote
+                char == delimiter && !inQuote -> {
+                    out += current.toString().trim()
+                    current.clear()
+                }
+                else -> current.append(char)
             }
+            index++
         }
-        out += cur.toString().trim()
+        out += current.toString().trim()
         return out
     }
 
-    private fun parseInt(s: String?): Int? {
-        if (s == null) return null
-        val t = s.trim()
-        // 支持 "周一"/"1"/"第3节"/"1-18周" 等里的首个数字
-        val m = Regex("\\d+").find(t) ?: return null
-        return m.value.toIntOrNull()
+    private fun List<String>.cell(index: Int): String = getOrNull(index).orEmpty().trim()
+
+    private fun column(header: List<String>, aliases: Set<String>): Int =
+        header.indexOfFirst { normalize(it) in aliases }
+
+    private fun normalize(value: String): String = value.trim().lowercase()
+        .replace(Regex("[\\s_()（）:：]"), "")
+
+    private fun numbers(value: String): List<Int> =
+        Regex("\\d+").findAll(value).mapNotNull { it.value.toIntOrNull() }.toList()
+
+    private fun parseWeekday(value: String): Int? {
+        val chinese = mapOf("一" to 1, "二" to 2, "三" to 3, "四" to 4, "五" to 5, "六" to 6, "日" to 7, "天" to 7)
+        chinese.forEach { (name, day) -> if (value.contains("周$name") || value.contains("星期$name")) return day }
+        return numbers(value).firstOrNull()?.takeIf { it in 1..7 }
     }
 
-    private val skipHeaders = setOf(
-        "课程", "课程名", "课程名称", "教师", "老师", "教室", "上课地点", "星期", "周次", "节次",
-        "course", "teacher", "classroom", "weekday", "period", "week",
-    )
+    private fun parseParity(value: String): Int = when {
+        value.contains("单") -> 1
+        value.contains("双") -> 2
+        else -> numbers(value).firstOrNull()?.coerceIn(0, 2) ?: 0
+    }
+
+    private val nameHeaders = setOf("课程", "课程名", "课程名称", "course", "coursename", "name")
+    private val teacherHeaders = setOf("教师", "老师", "任课教师", "teacher")
+    private val roomHeaders = setOf("教室", "上课地点", "地点", "classroom", "location")
+    private val weekdayHeaders = setOf("星期", "周几", "上课星期", "weekday", "day")
+    private val startPeriodHeaders = setOf("起始节", "开始节", "起始节次", "开始节次", "节次", "startperiod", "period")
+    private val endPeriodHeaders = setOf("结束节", "结束节次", "节次", "endperiod", "period")
+    private val weekStartHeaders = setOf("起始周", "开始周", "起始周次", "周次", "weekstart", "week")
+    private val weekEndHeaders = setOf("结束周", "结束周次", "周次", "weekend", "week")
+    private val parityHeaders = setOf("单双周", "周类型", "parity", "weekparity")
+    private val skipHeaders = nameHeaders + teacherHeaders + weekdayHeaders
 }

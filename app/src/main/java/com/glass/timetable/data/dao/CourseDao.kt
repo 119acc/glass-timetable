@@ -17,8 +17,14 @@ interface CourseDao {
     @Query("SELECT * FROM courses WHERE semesterId = :semesterId AND weekday = :weekday ORDER BY startPeriod")
     fun observeByDay(semesterId: Long, weekday: Int): Flow<List<Course>>
 
+    @Query("SELECT * FROM courses ORDER BY semesterId, weekday, startPeriod")
+    suspend fun listAll(): List<Course>
+
     @Query("SELECT * FROM courses WHERE semesterId = :semesterId ORDER BY weekday, startPeriod")
     suspend fun listBySemester(semesterId: Long): List<Course>
+
+    @Query("SELECT COUNT(*) FROM courses WHERE startPeriod <= :number AND endPeriod >= :number")
+    suspend fun countUsingPeriod(number: Int): Int
 
     @Query("SELECT * FROM courses WHERE id = :id")
     suspend fun getById(id: Long): Course?
@@ -43,4 +49,7 @@ interface CourseDao {
 
     @Query("SELECT COUNT(*) FROM courses WHERE semesterId = :semesterId")
     suspend fun countBySemester(semesterId: Long): Int
+
+    @Query("DELETE FROM courses")
+    suspend fun clear()
 }

@@ -18,7 +18,7 @@ import com.glass.timetable.data.entity.Semester
 @Database(
     entities = [Course::class, Semester::class, Period::class, Homework::class, Exam::class],
     version = 1,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun courseDao(): CourseDao
@@ -34,9 +34,7 @@ abstract class AppDatabase : RoomDatabase() {
                 context.applicationContext,
                 AppDatabase::class.java,
                 "glass_timetable.db"
-            )
-                .fallbackToDestructiveMigration()
-                .build()
+            ).build()
                 .also { INSTANCE = it }
         }
     }
