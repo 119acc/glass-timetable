@@ -5,6 +5,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -22,7 +24,11 @@ import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
 
 @Composable
-fun TodayScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
+fun TodayScreen(
+    vm: TimetableViewModel,
+    onOpenSettings: () -> Unit,
+    listState: LazyListState = rememberLazyListState(),
+) {
     val semester by vm.activeSemester.collectAsState()
     val periods by vm.periods.collectAsState()
     val courses by vm.courses.collectAsState()
@@ -61,6 +67,7 @@ fun TodayScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
         .sortedBy { it.date }.take(5)
 
     MochiLazyLargeTitleScaffold(
+        listState = listState,
         background = Color.Transparent,
         title = "今日",
         subtitle = buildString {

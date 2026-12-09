@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,7 +43,11 @@ import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
 
 @Composable
-fun TasksScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
+fun TasksScreen(
+    vm: TimetableViewModel,
+    onOpenSettings: () -> Unit,
+    listState: LazyListState = rememberLazyListState(),
+) {
     val semester by vm.activeSemester.collectAsState()
     val homework by vm.homework.collectAsState()
     val exams by vm.exams.collectAsState()
@@ -54,6 +60,7 @@ fun TasksScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
     var examVisible by remember { mutableStateOf(false) }
 
     MochiLazyLargeTitleScaffold(
+        listState = listState,
         background = Color.Transparent,
         title = "任务",
         subtitle = semester?.name,

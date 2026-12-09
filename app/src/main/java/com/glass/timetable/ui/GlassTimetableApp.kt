@@ -2,6 +2,7 @@ package com.glass.timetable.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -88,16 +89,27 @@ private fun HomeTabs(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenG
         )
     }
     var index by rememberHazeTabIndex()
+    // 每个标签自己的滚动位置：直接由这里持有（而不是页面内部 remember），
+    // 「再点一次当前标签回到顶部」才有东西可滚。rememberLazyListState 本身是 saveable 的，
+    // 转屏 / 进程重建后位置也还在。
+    val timetableScroll = rememberLazyListState()
+    val todayScroll = rememberLazyListState()
+    val tasksScroll = rememberLazyListState()
+    val statsScroll = rememberLazyListState()
+    val listStates = remember(timetableScroll, todayScroll, tasksScroll, statsScroll) {
+        listOf(timetableScroll, todayScroll, tasksScroll, statsScroll)
+    }
     HazeTabScaffold(
         items = tabs,
         selectedIndex = index,
         onSelect = { index = it },
+        listStates = listStates,
     ) { i ->
         when (i) {
-            0 -> TimetableScreen(vm, onOpenSettings)
-            1 -> TodayScreen(vm, onOpenSettings)
-            2 -> TasksScreen(vm, onOpenSettings)
-            else -> StatsScreen(vm, onOpenSettings, onOpenGrades)
+            0 -> TimetableScreen(vm, onOpenSettings, timetableScroll)
+            1 -> TodayScreen(vm, onOpenSettings, todayScroll)
+            2 -> TasksScreen(vm, onOpenSettings, tasksScroll)
+            else -> StatsScreen(vm, onOpenSettings, onOpenGrades, statsScroll)
         }
     }
 }

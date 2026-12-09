@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -42,7 +44,12 @@ import ui.feice.mochi.theme.MochiGlass
 import ui.feice.mochi.theme.MochiTheme
 
 @Composable
-fun StatsScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenGrades: () -> Unit) {
+fun StatsScreen(
+    vm: TimetableViewModel,
+    onOpenSettings: () -> Unit,
+    onOpenGrades: () -> Unit,
+    listState: LazyListState = rememberLazyListState(),
+) {
     val courses by vm.courses.collectAsState()
     val homework by vm.homework.collectAsState()
     val exams by vm.exams.collectAsState()
@@ -61,6 +68,7 @@ fun StatsScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenGrades
     val counts = (1..7).map { wd -> weekCourses.count { it.weekday == wd } }
 
     MochiLazyLargeTitleScaffold(
+        listState = listState,
         background = Color.Transparent,
         title = "统计",
         subtitle = semester?.name,

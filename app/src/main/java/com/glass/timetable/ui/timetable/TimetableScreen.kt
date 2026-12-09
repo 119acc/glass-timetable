@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,7 +51,11 @@ import ui.feice.mochi.theme.MochiGlass
 import ui.feice.mochi.theme.MochiTheme
 
 @Composable
-fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
+fun TimetableScreen(
+    vm: TimetableViewModel,
+    onOpenSettings: () -> Unit,
+    listState: LazyListState = rememberLazyListState(),
+) {
     val semester by vm.activeSemester.collectAsState()
     val periods by vm.periods.collectAsState()
     val courses by vm.courses.collectAsState()
@@ -82,6 +88,7 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
     var rescheduleVisible by remember { mutableStateOf(false) }
 
     MochiLazyLargeTitleScaffold(
+        listState = listState,
         background = Color.Transparent,
         title = "课表",
         subtitle = semester?.name,
