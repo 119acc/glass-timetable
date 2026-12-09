@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -180,7 +181,7 @@ private fun SettingsScreen(
                             Swatch(seed.color, selected = i == themeIndex) { vm.settings.setTheme(i) }
                         }
                     }
-                    MochiListRow("外观模式", value = listOf("跟随系统", "浅色", "深色")[themeMode])
+                    MochiListRow("外观模式")
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                         MochiSegmentedControl(
                             selectedIndex = themeMode,
@@ -321,6 +322,7 @@ private fun SettingsScreen(
                 color = MochiTheme.colorScheme.onSurfaceVariant,
             )
         }
+        item { Spacer(Modifier.height(32.dp)) }
     }
 
     pasteState?.let { st ->
@@ -442,14 +444,27 @@ private data class PasteState(val title: String, val hint: String, val onConfirm
 
 @Composable
 private fun Swatch(color: Color, selected: Boolean, onClick: () -> Unit) {
+    // 选中态：外层细环 + 内圈留白，色块本身不缩水也不被粗黑边压住，比直接描边更精致。
     Box(
         Modifier
-            .size(36.dp)
-            .clip(CircleShape)
-            .background(color)
-            .border(if (selected) 3.dp else 0.dp, MochiTheme.colorScheme.onSurface, CircleShape)
+            .size(40.dp)
+            .then(
+                if (selected) {
+                    Modifier.border(2.dp, MochiTheme.colorScheme.onSurface.copy(alpha = 0.35f), CircleShape)
+                } else {
+                    Modifier
+                }
+            )
             .clickable(onClick = onClick),
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(if (selected) 28.dp else 32.dp)
+                .clip(CircleShape)
+                .background(color),
+        )
+    }
 }
 
 @Composable
