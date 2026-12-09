@@ -68,4 +68,23 @@ class AcademicParserTest {
         assertEquals(0, result.courses.size)
         assertEquals(1, result.skippedRows)
     }
+
+    @Test
+    fun periodRangeWithThreeNumbersSpansFullRange() {
+        // "1、2、3" 用全角顿号分隔，不会被 CSV 逗号拆列；应识别为 1..3 节，
+        // 而不是只取第二个数字把跨度截成 1..2。
+        val result = AcademicParser.parse("课程名称,星期,节次,周次\n数学,周一,1、2、3,1-16", 1)
+
+        assertEquals(1, result.courses.size)
+        assertEquals(1, result.courses.single().startPeriod)
+        assertEquals(3, result.courses.single().endPeriod)
+    }
+
+    @Test
+    fun periodRangeWithFullwidthTildeIsParsed() {
+        val result = AcademicParser.parse("课程名称,星期,节次,周次\n数学,周一,1～2,1-16", 1)
+
+        assertEquals(1, result.courses.single().startPeriod)
+        assertEquals(2, result.courses.single().endPeriod)
+    }
 }

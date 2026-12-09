@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import com.glass.timetable.BuildConfig
 import com.glass.timetable.data.dao.CourseDao
 import com.glass.timetable.data.dao.ExamDao
 import com.glass.timetable.data.dao.HomeworkDao
@@ -34,7 +35,11 @@ abstract class AppDatabase : RoomDatabase() {
                 context.applicationContext,
                 AppDatabase::class.java,
                 "glass_timetable.db"
-            ).build()
+            ).apply {
+                // 调试期允许破坏性迁移：改 schema 后不会因迁移缺失而启动崩溃。
+                // Release 保持严格，强制在升级前编写正式迁移策略（见 RELEASE_NOTES 已知限制）。
+                if (BuildConfig.DEBUG) fallbackToDestructiveMigration(dropAllTables = false)
+            }.build()
                 .also { INSTANCE = it }
         }
     }

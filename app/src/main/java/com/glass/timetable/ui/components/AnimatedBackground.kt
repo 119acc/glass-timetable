@@ -14,37 +14,44 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import kotlin.math.cos
 import kotlin.math.sin
+import ui.feice.mochi.anim.LocalMochiReduceMotion
 import ui.feice.mochi.theme.MochiTheme
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.draw.blur
 
 /**
  * iOS 26 风格的动态液态背景：缓慢漂移的彩色光斑 + 渐变底。
  * 玻璃组件（MochiGlassSurface / 滚动边缘毛玻璃）会实时透出这层背景。
+ *
+ * 性能要点（修复 UI 卡顿）：
+ * - 光斑用 [Brush.radialGradient] 绘制柔光，替代原先的 Modifier.blur(90.dp)。
+ *   大半径 blur 每帧都要离屏缓冲 + 多次高斯模糊，是卡顿主因；径向渐变一次绘制即可。
+ * - 读取 [LocalMochiReduceMotion]：开启「减弱动态效果」后冻结光斑位置，
+ *   背景静止 → backdrop 只采集一次 → 所有玻璃表面不再每帧重采样模糊。
  */
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun AnimatedBackground(modifier: Modifier = Modifier) {
     val colors = MochiTheme.colorScheme
     val base = colors.background
     val primary = colors.primary
     val secondary = colors.tertiary
+    val reduceMotion = LocalMochiReduceMotion.current
 
     val infinite = rememberInfiniteTransition(label = "liquid-bg")
-    val t by infinite.animateFloat(
+    val animatedT by infinite.animateFloat(
         initialValue = 0f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(18000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "t",
     )
+    // 减弱动效时取常量，不再读取动画值，避免每帧重组与 backdrop 重采集。
+    val t = if (reduceMotion == true) 0.5f else animatedT
 
     Box(
         modifier
@@ -81,15 +88,16 @@ fun AnimatedBackground(modifier: Modifier = Modifier) {
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun Blob(
     color: Color,
-    size: androidx.compose.ui.unit.Dp,
+    size: Dp,
     offset: (Float, Float) -> Offset,
     rotation: Float,
     scale: Float,
 ) {
+    // 柔光尺寸略大于光斑，让渐变边缘充分扩散，观感接近被大半径模糊过的圆。
+    val glowSize = size * 1.8f
     Box(
         Modifier
             .fillMaxSize()
@@ -104,11 +112,13 @@ private fun Blob(
     ) {
         Box(
             Modifier
-                .size(size)
-                .offset(x = (-size / 2), y = (-size / 2))
-                .graphicsLayer { shape = androidx.compose.foundation.shape.CircleShape; clip = true }
-                .background(color)
-                .blur(90.dp)
+                .size(glowSize)
+                .offset(x = -glowSize / 2, y = -glowSize / 2)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(color, color.copy(alpha = 0f)),
+                    )
+                )
         )
     }
 }

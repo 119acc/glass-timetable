@@ -47,13 +47,15 @@ object AcademicParser {
             val weekday = parseWeekday(row.cell(weekdayColumn))
             val startPeriod = numbers(row.cell(startPeriodColumn)).firstOrNull()
             val endPeriod = if (endPeriodColumn >= 0 && endPeriodColumn == startPeriodColumn) {
-                numbers(row.cell(endPeriodColumn)).getOrNull(1) ?: startPeriod
+                // 同一列写了 "1-2" / "1、2、3" / "1～2"：取最大数字作为结束节，
+                // 避免合并单元格展开后跨度被截断（原先只取第二个数字）。
+                numbers(row.cell(endPeriodColumn)).maxOrNull() ?: startPeriod
             } else {
                 numbers(row.cell(endPeriodColumn)).firstOrNull() ?: startPeriod
             }
             val weekStart = numbers(row.cell(weekStartColumn)).firstOrNull() ?: 1
             val weekEnd = if (weekEndColumn >= 0 && weekEndColumn == weekStartColumn) {
-                numbers(row.cell(weekEndColumn)).getOrNull(1) ?: weekStart
+                numbers(row.cell(weekEndColumn)).maxOrNull() ?: weekStart
             } else {
                 numbers(row.cell(weekEndColumn)).firstOrNull() ?: 20
             }
