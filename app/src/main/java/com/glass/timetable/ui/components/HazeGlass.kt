@@ -38,8 +38,13 @@ fun HazeGlassPanel(
     blurRadius: Dp = 26.dp,
     tint: Color = Color.White.copy(alpha = 0.26f),
     borderColor: Color = Color.White.copy(alpha = 0.55f),
-    specularAlpha: Float = 0.20f,
-    inputScale: Float = 0.35f,
+    specularAlpha: Float = 0.14f,
+    /**
+     * 模糊的采样比例。null = 用 Haze 的 Auto：它按模糊半径自己算一个很小的采样面
+     * （半径越大缩得越狠）。手动给 Fixed 通常比 Auto 更大、更慢——这里踩过：
+     * 写死 0.32 之后渲染线程从 29ms 回到 89ms。
+     */
+    inputScale: HazeInputScale? = null,
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     Box(
@@ -47,7 +52,7 @@ fun HazeGlassPanel(
             .clip(shape)
             .hazeEffect(state = state) {
                 this.blurRadius = blurRadius
-                this.inputScale = HazeInputScale.Fixed(inputScale)
+                if (inputScale != null) this.inputScale = inputScale
                 this.tints = listOf(HazeTint(tint))
                 this.backgroundColor = Color.Transparent
                 this.noiseFactor = 0f

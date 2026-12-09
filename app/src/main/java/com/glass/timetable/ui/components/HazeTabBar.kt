@@ -90,9 +90,8 @@ fun HazeTabBar(
             modifier = Modifier.fillMaxSize(),
             tint = glassTintColor(colors.surface, dark),
             borderColor = glassBorderColor(dark),
-            blurRadius = 30.dp,
+            blurRadius = 26.dp,
             specularAlpha = 0.13f,
-            inputScale = 0.32f,
         ) {
             // 选中块：半透明主题色，压在玻璃上，和图标一起滑动
             Box(
