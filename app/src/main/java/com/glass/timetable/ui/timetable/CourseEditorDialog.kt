@@ -93,7 +93,11 @@ fun CourseEditorDialog(
         FieldLabel("起始节次  第 ${draft.startPeriod} 节")
         MochiSlider(
             value = draft.startPeriod.toFloat(),
-            onValueChange = { draft = draft.copy(startPeriod = it.toInt().coerceIn(1, mp)) },
+            onValueChange = {
+                val newStart = it.toInt().coerceIn(1, mp)
+                // 起始节次超过结束节次时联动上推结束节次，避免出现 start > end 的非法状态。
+                draft = draft.copy(startPeriod = newStart, endPeriod = draft.endPeriod.coerceAtLeast(newStart))
+            },
             valueRange = 1f..mp.toFloat(),
             steps = (mp - 1).coerceAtLeast(0),
         )

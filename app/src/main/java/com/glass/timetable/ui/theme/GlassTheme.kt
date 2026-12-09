@@ -43,8 +43,13 @@ fun GlassTimetableTheme(
 
     val seed = ThemePalette.colorAt(themeIndex)
     val colors: MochiColorScheme = if (isDark) darkColorScheme(seed) else lightColorScheme(seed)
-    val tintAlpha = 0.06f + glassStrength * 0.08f
-    val glass = MochiGlass(tint = colors.primary.copy(alpha = tintAlpha))
+    // 玻璃强度映射到着色膜透明度：关闭/低/中/高 → 0.10/0.20/0.30/0.40。
+    // fallback 给玻璃一层稳定的磨砂底，即使背景光斑飘走也不会发白扁平。
+    val tintAlpha = 0.10f + glassStrength * 0.10f
+    val glass = MochiGlass(
+        tint = colors.primary.copy(alpha = tintAlpha),
+        fallback = colors.surface.copy(alpha = 0.55f),
+    )
 
     CompositionLocalProvider(LocalMochiReduceMotion provides reduceMotion) {
         MochiTheme(colors = colors, materials = mochiGlassMaterials(glass = glass)) {

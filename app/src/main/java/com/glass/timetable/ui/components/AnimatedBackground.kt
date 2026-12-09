@@ -41,13 +41,14 @@ fun AnimatedBackground(modifier: Modifier = Modifier) {
     val colors = MochiTheme.colorScheme
     val base = colors.background
     val primary = colors.primary
-    val secondary = colors.tertiary
+    val secondary = colors.secondary
+    val tertiary = colors.tertiary
     val reduceMotion = LocalMochiReduceMotion.current
 
     val infinite = rememberInfiniteTransition(label = "liquid-bg")
     val animatedT by infinite.animateFloat(
         initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(18000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(22000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "t",
     )
     // 减弱动效时取常量，不再读取动画值，避免每帧重组与 backdrop 重采集。
@@ -56,11 +57,21 @@ fun AnimatedBackground(modifier: Modifier = Modifier) {
     Box(
         modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(base, base)))
+            // 全幅微弱渐染：即便光斑暂时飘出可视区，玻璃磨砂面仍能透到色彩，
+            // 避免整屏发白、玻璃失去液态质感。
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0f to primary.copy(alpha = 0.10f),
+                        0.5f to base,
+                        1f to tertiary.copy(alpha = 0.08f),
+                    ),
+                )
+            )
     ) {
         Blob(
-            color = primary.copy(alpha = 0.45f),
-            size = 320.dp,
+            color = primary.copy(alpha = 0.62f),
+            size = 360.dp,
             offset = { w, h ->
                 Offset(lerp(-0.2f, 0.5f, t) * w, lerp(-0.1f, 0.3f, t) * h)
             },
@@ -68,8 +79,8 @@ fun AnimatedBackground(modifier: Modifier = Modifier) {
             scale = 1f + sin(t * 6.28f) * 0.12f,
         )
         Blob(
-            color = secondary.copy(alpha = 0.38f),
-            size = 280.dp,
+            color = tertiary.copy(alpha = 0.52f),
+            size = 320.dp,
             offset = { w, h ->
                 Offset(lerp(0.6f, 0.1f, t) * w, lerp(0.4f, 0.9f, t) * h)
             },
@@ -77,13 +88,22 @@ fun AnimatedBackground(modifier: Modifier = Modifier) {
             scale = 1f + cos(t * 6.28f) * 0.15f,
         )
         Blob(
-            color = primary.copy(alpha = 0.30f),
-            size = 240.dp,
+            color = secondary.copy(alpha = 0.46f),
+            size = 300.dp,
             offset = { w, h ->
                 Offset(lerp(0.3f, 0.8f, t) * w, lerp(0.7f, 0.2f, t) * h)
             },
             rotation = t * 180f,
             scale = 1f + sin(t * 6.28f + 1f) * 0.1f,
+        )
+        Blob(
+            color = primary.copy(alpha = 0.34f),
+            size = 260.dp,
+            offset = { w, h ->
+                Offset(lerp(0.8f, 0.4f, t) * w, lerp(0.2f, 0.6f, t) * h)
+            },
+            rotation = -t * 300f,
+            scale = 1f + cos(t * 6.28f + 0.5f) * 0.13f,
         )
     }
 }
