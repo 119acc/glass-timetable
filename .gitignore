@@ -1,0 +1,31 @@
+# Build outputs
+build/
+app/build/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Local config (SDK path, signing, secrets)
+local.properties
+keystore.properties
+.idea/
+*.iml
+.caches/
+captures/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Gradle project cache
+.gradle/
+
+# Local agent workspace data
+.workbuddy/
+
+# Debug UI screenshots (regenerable)
+test_shots/
