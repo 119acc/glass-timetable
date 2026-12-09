@@ -133,20 +133,24 @@ fun WeekGrid(
                 fontSize = 9.sp,
             )
         }
-        // 星期表头
+        // 星期表头（今天用主题色高亮，一眼定位所在列）
+        val todayStart = WeekUtils.startOfDay(System.currentTimeMillis())
         for (wd in 1..7) {
             val dayMillis = WeekUtils.weekMonday(semesterStart, week) + (wd - 1).toLong() * 86400_000
+            val isToday = WeekUtils.startOfDay(dayMillis) == todayStart
             Text(
                 WeekUtils.dayName(wd),
                 Modifier.offset(x = labelWidth + cellWidth * (wd - 1), y = 2.dp).width(cellWidth),
-                color = MochiTheme.colorScheme.onSurface,
-                fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                color = if (isToday) MochiTheme.colorScheme.primary else MochiTheme.colorScheme.onSurface,
+                fontSize = 12.sp,
+                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
             )
             Text(
                 dayOfMonth(dayMillis),
                 Modifier.offset(x = labelWidth + cellWidth * (wd - 1), y = 18.dp).width(cellWidth),
-                color = MochiTheme.colorScheme.onSurfaceVariant,
+                color = if (isToday) MochiTheme.colorScheme.primary else MochiTheme.colorScheme.onSurfaceVariant,
                 fontSize = 10.sp,
+                fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal,
             )
         }
         // 课程卡片

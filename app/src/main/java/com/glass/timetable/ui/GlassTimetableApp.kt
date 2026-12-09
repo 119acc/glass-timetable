@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glass.timetable.ui.components.AnimatedBackground
 import com.glass.timetable.ui.grades.GradesScreen
@@ -98,7 +99,9 @@ private fun HomeTabs(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenG
     // itemWidth 从默认 92dp 降到 76dp：4 个 Tab × 76 = 304，加上 TabBar 两侧 padding 在 360dp 宽屏里不会被压缩截断文字
     val behavior = MochiTabBarDefaults.behavior(itemWidth = 76.dp)
     // 玻璃标签栏默认用中性灰选中块；改成主题色半透明高亮 + 主题色图标，和整体液态玻璃配色统一。
+    // container 压一层高不透明表面色：把玻璃采样到的底部灰蓝底色提亮，避免整条栏发脏灰。
     val tabColors = MochiTabBarDefaults.colors(
+        container = MochiTheme.colorScheme.surface.copy(alpha = 0.85f),
         indicator = MochiTheme.colorScheme.primary.copy(alpha = 0.22f),
         selectedContent = MochiTheme.colorScheme.primary,
         content = MochiTheme.colorScheme.onSurfaceVariant,
@@ -109,7 +112,8 @@ private fun HomeTabs(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenG
         behavior = behavior,
         colors = tabColors,
         // 页面底必须是一层浅色半透明底：完全透明时标签栏的玻璃取样到的是空像素，会被染成深灰。
-        background = MochiTheme.colorScheme.background.copy(alpha = 0.72f),
+        // 提到 90% 表面色，让底部玻璃采样到干净浅色，标签栏不再发脏灰。
+        background = MochiTheme.colorScheme.surface.copy(alpha = 0.90f),
     ) { index ->
         when (index) {
             0 -> TimetableScreen(vm, onOpenSettings)

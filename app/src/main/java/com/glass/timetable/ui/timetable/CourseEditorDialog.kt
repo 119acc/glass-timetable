@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -98,7 +99,7 @@ fun CourseEditorDialog(
         title = if (editing == null) "新增课程" else "编辑课程",
         actions = actions,
     ) {
-        MochiDialogScrollContent {
+        MochiDialogScrollContent(Modifier.heightIn(max = 460.dp)) {
             FieldLabel("课程名称")
         MochiTextField(draft.name, { draft = draft.copy(name = it) }, placeholder = "例如：高等数学")
 

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -79,7 +80,7 @@ fun TasksScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                 val pending = homework.filter { !it.done }
                     .sortedWith(compareBy<Homework> { if (it.dueAt == 0L) 1 else 0 }.thenBy { it.dueAt })
                 val done = homework.filter { it.done }.sortedByDescending { it.createdAt }
-                item {
+                if (homework.isNotEmpty()) item {
                     MochiListSection(header = "待完成", footer = "${pending.size} 项") {
                         MochiListCard {
                             if (pending.isEmpty()) {
@@ -131,7 +132,7 @@ fun TasksScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
             }
             else -> {
                 val sorted = exams.sortedBy { it.date }
-                item {
+                if (exams.isNotEmpty()) item {
                     MochiListSection(header = "考试安排", footer = "${sorted.size} 场") {
                         MochiListCard {
                             if (sorted.isEmpty()) {
@@ -157,6 +158,7 @@ fun TasksScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                 if (exams.isEmpty()) item { EmptyState("还没有考试安排", icon = "alert") }
             }
         }
+        item { Spacer(Modifier.height(104.dp)) }
     }
 
     HomeworkEditorDialog(

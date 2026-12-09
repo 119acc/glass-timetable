@@ -57,13 +57,14 @@ fun GlassTimetableTheme(
         tint = colors.primary.copy(alpha = tintAlpha),
         fallback = colors.surface.copy(alpha = 0.80f),
     )
-    // 底部标签栏用固定浅色的厚玻璃：厚实磨砂透出的内容更少，不会把整条栏染成深灰，
-    // 各页面（课表 / 今日 / 任务 / 统计）观感一致；再叠一点主题色和选中高亮呼应。
+    // 底部标签栏用浅色厚玻璃：浅色模式用白色系（surface 本身偏灰蓝，叠上去会发脏），
+    // 深色模式退回 surface；高不透明度 fallback 保证光斑飘到下方时也不透出脏色。
+    val barBase = if (isDark) colors.surface else Color.White
     val barGlass = glass.copy(
         style = MochiGlassStyle.Thick,
         adaptive = false,
-        tint = colors.primary.copy(alpha = (tintAlpha + 0.02f).coerceAtMost(0.45f)),
-        fallback = colors.surface.copy(alpha = 0.94f),
+        tint = barBase.copy(alpha = 0.70f),
+        fallback = barBase.copy(alpha = 0.96f),
     )
     val materials = mochiGlassMaterials(glass = glass).copy(bar = barGlass)
 

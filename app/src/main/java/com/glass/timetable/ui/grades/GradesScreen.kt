@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -179,7 +180,7 @@ private fun GradeEditorDialog(
         title = if (editing == null) "添加成绩" else "编辑成绩",
         actions = actions,
     ) {
-        MochiDialogScrollContent {
+        MochiDialogScrollContent(Modifier.heightIn(max = 460.dp)) {
             Text("课程名称", Modifier.padding(top = 10.dp, bottom = 4.dp), color = MochiTheme.colorScheme.onSurfaceVariant)
             MochiTextField(draft.courseName, { draft = draft.copy(courseName = it) }, placeholder = "例如：高等数学")
 

@@ -78,6 +78,7 @@ fun StatsScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenGrades
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                StatCard(Modifier.weight(1f), "课程门数", "${courses.distinctBy { it.name }.size}", "library", MochiTheme.colorScheme.secondary)
                 StatCard(Modifier.weight(1f), "作业完成", "$doneHw/${homework.size}", "checkmark-circle", MochiTheme.colorScheme.primary)
                 StatCard(Modifier.weight(1f), "近期考试", "$upcomingExams", "alert", MochiTheme.colorScheme.error)
             }
@@ -96,10 +97,10 @@ fun StatsScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenGrades
                         } else {
                             WeekdayBars(counts)
                             Spacer(Modifier.height(6.dp))
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                            listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日").forEach {
-                                Text(it, color = MochiTheme.colorScheme.onSurfaceVariant, style = TextStyle(fontSize = 11.sp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                                listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日").forEach {
+                                    Text(it, color = MochiTheme.colorScheme.onSurfaceVariant, style = TextStyle(fontSize = 11.sp))
+                                }
                             }
                         }
                     }
@@ -137,6 +138,7 @@ fun StatsScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenGrades
                 }
             }
         }
+        item { Spacer(Modifier.height(104.dp)) }
     }
 }
 

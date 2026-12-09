@@ -3,6 +3,8 @@ package com.glass.timetable.ui.today
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -149,6 +151,7 @@ fun TodayScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
             }
         }
 
+        item { Spacer(Modifier.height(104.dp)) }
     }
 }
 

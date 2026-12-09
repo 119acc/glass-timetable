@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -204,6 +206,35 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                             }
                         },
                     )
+                    // 整学期还没有任何课程时，在网格中央给一条轻量引导（不拦截点击，点空格仍可添加）。
+                    if (courses.isEmpty()) {
+                        MochiGlassSurface(
+                            modifier = Modifier.align(Alignment.Center).width(248.dp).height(86.dp),
+                            cornerRadius = 20.dp,
+                            material = MochiGlass(
+                                tint = MochiTheme.colorScheme.primary.copy(alpha = 0.10f),
+                                adaptive = false,
+                                fallback = MochiTheme.colorScheme.surface.copy(alpha = 0.86f),
+                            ),
+                        ) {
+                            Column(
+                                Modifier.fillMaxSize().padding(horizontal = 18.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    "还没有课程",
+                                    color = MochiTheme.colorScheme.onSurface,
+                                    style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                                )
+                                Text(
+                                    "点击空白格添加，或到设置里导入",
+                                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                                    style = TextStyle(fontSize = 12.sp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
             val canceledNames = cancellations
@@ -253,6 +284,8 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                 )
             }
         }
+        // 为悬浮标签栏 + 手势条留出底部空间，避免最后一行内容被遮挡。
+        item { Spacer(Modifier.height(104.dp)) }
     }
 
     CourseEditorDialog(

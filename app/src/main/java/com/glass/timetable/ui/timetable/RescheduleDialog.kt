@@ -2,6 +2,7 @@ package com.glass.timetable.ui.timetable
 
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -65,7 +66,7 @@ fun RescheduleDialog(
         title = "本周调课 · 第 $week 周",
         actions = actions,
     ) {
-        MochiDialogScrollContent {
+        MochiDialogScrollContent(Modifier.heightIn(max = 460.dp)) {
             Text(
                 "原时间：${WeekUtils.dayName(course.weekday)} 第 ${course.startPeriod}-${course.endPeriod} 节" +
                     if (course.classroom.isNotBlank()) " · ${course.classroom}" else "",
