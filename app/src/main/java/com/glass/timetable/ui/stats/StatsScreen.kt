@@ -1,7 +1,14 @@
 package com.glass.timetable.ui.stats
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -144,12 +151,24 @@ fun StatsScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenGrades
 
 @Composable
 private fun StatCard(modifier: Modifier, label: String, value: String, icon: String, tint: androidx.compose.ui.graphics.Color) {
-    MochiGlassSurface(
-        modifier = modifier.height(92.dp),
-        cornerRadius = 18.dp,
-        material = MochiGlass(tint = tint.copy(alpha = 0.12f)),
+    // 轻量玻璃：指标卡是小色块，实时背景模糊几乎不可见，改为半透明渐变 + 亮边的玻璃质感，
+    // 避免每张卡每帧做一次毛玻璃采样（6 张卡 = 6 次采样）。
+    Box(
+        modifier
+            .height(92.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(tint.copy(alpha = 0.20f), tint.copy(alpha = 0.10f)),
+                )
+            )
+            .border(1.dp, tint.copy(alpha = 0.30f), RoundedCornerShape(18.dp)),
     ) {
-        Column(Modifier.padding(vertical = 14.dp, horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.fillMaxSize().padding(vertical = 14.dp, horizontal = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
             MochiIonicon(icon, tint = tint)
             Text(value, color = MochiTheme.colorScheme.onSurface)
             Text(label, color = MochiTheme.colorScheme.onSurfaceVariant)

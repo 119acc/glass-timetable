@@ -96,7 +96,7 @@ fun CourseEditorDialog(
     ui.feice.mochi.basic.MochiDialog(
         visible = visible,
         onDismissRequest = onDismiss,
-        title = if (editing == null) "新增课程" else "编辑课程",
+        title = if (editing == null || editing.id == 0L) "新增课程" else "编辑课程",
         actions = actions,
     ) {
         MochiDialogScrollContent(Modifier.heightIn(max = 460.dp)) {

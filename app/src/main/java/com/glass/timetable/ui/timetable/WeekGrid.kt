@@ -2,6 +2,7 @@ package com.glass.timetable.ui.timetable
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -171,17 +173,23 @@ fun WeekGrid(
 @Composable
 private fun CourseCard(course: Course, adjusted: Boolean, x: androidx.compose.ui.unit.Dp, y: androidx.compose.ui.unit.Dp, w: androidx.compose.ui.unit.Dp, h: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
     val tint = if (course.color != 0) Color(course.color) else MochiTheme.colorScheme.primary
+    // 课程卡是密集的小色块：原先每个都用 MochiGlassSurface 做实时背景采样 + 模糊，
+    // 满课表 20+ 张就是每帧 20+ 次毛玻璃，GPU 直接被拖垮；而卡片本身是不透明色块，
+    // 模糊几乎看不见。这里改为半透明渐变 + 亮边的轻量玻璃（观感一致、零采样成本）。
     Box(Modifier.offset(x, y).size(w - 2.dp, h - 2.dp).padding(1.dp)) {
-        MochiGlassSurface(
-            modifier = Modifier.fillMaxWidth().height(h - 2.dp).clickable(onClick = onClick),
-            cornerRadius = 14.dp,
-            material = MochiGlass(tint = tint.copy(alpha = 0.55f), adaptive = false),
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(h - 2.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(tint.copy(alpha = 0.34f), tint.copy(alpha = 0.20f)),
+                    )
+                )
+                .border(1.dp, tint.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                .clickable(onClick = onClick),
         ) {
-            Box(
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(tint.copy(alpha = 0.20f))
-            )
             Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
