@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,7 +43,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -96,6 +97,7 @@ fun WeekPager(
         periods.maxOfOrNull { it.number } ?: 10,
         courses.maxOfOrNull { it.endPeriod } ?: 10,
     ).coerceAtLeast(1)
+    // 翻周交给 Pager，长按抬起后的拖动由 WeekGrid 自己 consume 掉，两者互不干扰
     HorizontalPager(
         state = pagerState,
         modifier = modifier
@@ -196,19 +198,22 @@ fun WeekGrid(
         courses.maxOfOrNull { it.endPeriod } ?: 10,
     ).coerceAtLeast(1)
 
-    val adjustByCourse = reschedules.associateBy { it.courseId }
-    val visible = courses.filter { it.occursInWeek(week) && it.id !in canceledCourseIds }
-        .map { base ->
-            val adjust = adjustByCourse[base.id]
-            val display = if (adjust == null) base else base.copy(
-                weekday = adjust.weekday,
-                startPeriod = adjust.startPeriod,
-                endPeriod = adjust.endPeriod,
-                classroom = adjust.classroom.ifBlank { base.classroom },
-            )
-            display to (adjust != null)
-        }
-    val blocks = buildBlocks(visible, days)
+    val adjustByCourse = remember(reschedules) { reschedules.associateBy { it.courseId } }
+    val visible = remember(courses, week, canceledCourseIds, adjustByCourse) {
+        courses.filter { it.occursInWeek(week) && it.id !in canceledCourseIds }
+            .map { base ->
+                val adjust = adjustByCourse[base.id]
+                val display = if (adjust == null) base else base.copy(
+                    weekday = adjust.weekday,
+                    startPeriod = adjust.startPeriod,
+                    endPeriod = adjust.endPeriod,
+                    classroom = adjust.classroom.ifBlank { base.classroom },
+                )
+                display to (adjust != null)
+            }
+    }
+    // 只依赖内容（data class equals），拖动时 dragDX/dragDY 变化不会触发重算
+    val blocks = remember(visible, days) { buildBlocks(visible, days) }
 
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
@@ -338,7 +343,7 @@ fun WeekGrid(
                                             Modifier
                                         },
                                     )
-                                    .pointerInput(block.course.id, style.cellHeight) {
+                                    .pointerInput(block.course.id, block.start, block.span, style.cellHeight) {
                                         // 不拆成「点击 / 长按 / 拖动」三个 detector：
                                         // 长按成功后在同一手势流里接管拖动，Pager 才抢不走横向位移。
                                         val slop = viewConfiguration.touchSlop
@@ -368,28 +373,38 @@ fun WeekGrid(
                                             var accX = 0f
                                             var accY = 0f
                                             var moving = false
+                                            val dayW = gridWidth / dayCount.toFloat()
+                                            val col = days.indexOf(block.day).coerceAtLeast(0)
+                                            val maxStart = (maxPeriod - span + 1).coerceAtLeast(1)
+                                            // 长按已成立，这个手势就归课程块：每个事件都 consume，把 Pager 饿死。
+                                            // 若只在超 slop 后才 consume，Pager 会先吃掉那 8dp 位移并接管滚动。
+                                            // 位移用 IgnoreConsumed 读，即使被别的节点消费也能拿到真实值。
                                             while (true) {
                                                 val event = awaitPointerEvent()
                                                 val change = event.changes.firstOrNull { it.id == hold.id } ?: break
+                                                accX += change.positionChangeIgnoreConsumed().x
+                                                accY += change.positionChangeIgnoreConsumed().y
+                                                change.consume()
                                                 if (!change.pressed) break
-                                                accX += change.positionChange().x
-                                                accY += change.positionChange().y
                                                 if (!moving && (accX * accX + accY * accY) > slop * slop) moving = true
                                                 if (moving) {
-                                                    change.consume()
                                                     dragMode = DRAG_BODY
-                                                    dragDX = accX
-                                                    dragDY = accY
+                                                    dragDX = if (dayW > 0f) {
+                                                        accX.coerceIn(-col * dayW, (days.lastIndex - col) * dayW)
+                                                    } else {
+                                                        accX
+                                                    }
+                                                    dragDY = accY.coerceIn(
+                                                        -(block.start - 1) * cellPx,
+                                                        (maxStart - block.start) * cellPx,
+                                                    )
                                                 }
                                             }
-                                            val dayW = gridWidth / dayCount.toFloat()
                                             if (moving && dayW > 0f) {
-                                                val dCol = (accX / dayW).roundToInt()
-                                                val dRow = (accY / cellPx).roundToInt()
-                                                val col = days.indexOf(block.day).coerceAtLeast(0)
+                                                val dCol = (dragDX / dayW).roundToInt()
+                                                val dRow = (dragDY / cellPx).roundToInt()
                                                 val newCol = (col + dCol).coerceIn(0, days.lastIndex)
-                                                val newStart = (block.start + dRow)
-                                                    .coerceIn(1, (maxPeriod - span + 1).coerceAtLeast(1))
+                                                val newStart = (block.start + dRow).coerceIn(1, maxStart)
                                                 if (newCol != col || newStart != block.start) {
                                                     onCourseMoved(
                                                         block.course,
@@ -464,15 +479,24 @@ fun WeekGrid(
                 ) { measurables, constraints ->
                     val dayWidth = constraints.maxWidth / dayCount.toFloat()
                     val minHeight = (cellPx * 0.6f).toInt()
+                    // 拖上边时底端固定，顶端夹在网格内，避免拉出表头
+                    fun topEdge(block: GridBlock): Float {
+                        val bottom = cellPx * (block.start + block.span - 1)
+                        return (cellPx * (block.start - 1) + dragDY).coerceIn(0f, bottom - minHeight)
+                    }
                     val placeables = measurables.mapIndexed { index, measurable ->
                         val block = blocks[index]
                         val lifted = liftedId == block.course.id
-                        var h = (cellPx * block.span).toInt()
-                        if (lifted && dragMode == DRAG_TOP) h = (h - dragDY).toInt().coerceAtLeast(minHeight)
-                        if (lifted && dragMode == DRAG_BOTTOM) {
-                            val maxH = ((maxPeriod - block.start + 1) * cellPx).toInt()
-                            h = (h + dragDY).toInt().coerceIn(minHeight, maxH)
-                        }
+                        val h = when {
+                            lifted && dragMode == DRAG_TOP -> {
+                                cellPx * (block.start + block.span - 1) - topEdge(block)
+                            }
+                            lifted && dragMode == DRAG_BOTTOM -> {
+                                val maxH = (maxPeriod - block.start + 1) * cellPx
+                                (cellPx * block.span + dragDY).coerceIn(minHeight.toFloat(), maxH)
+                            }
+                            else -> cellPx * block.span
+                        }.toInt()
                         measurable.measure(
                             Constraints.fixed(
                                 width = (dayWidth / block.subCount).toInt(),
@@ -491,7 +515,7 @@ fun WeekGrid(
                                 x += dragDX
                                 y += dragDY
                             } else if (lifted && dragMode == DRAG_TOP) {
-                                y += dragDY
+                                y = topEdge(block)
                             }
                             placeable.placeRelative(x.toInt(), y.toInt())
                         }
@@ -511,23 +535,21 @@ private fun ResizeHandle(
     onEnd: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    // 回调要跟随重组更新，否则拖过一次后手柄仍按旧的起止节次算基准
+    val callbacks = rememberUpdatedState(Triple(onStart, onDrag, onEnd))
+    val cancel = rememberUpdatedState(onCancel)
     Box(
         modifier
             .widthIn(min = 44.dp)
             .height(16.dp)
             .pointerInput(Unit) {
-                var acc = 0f
                 detectDragGestures(
-                    onDragStart = {
-                        acc = 0f
-                        onStart()
-                    },
-                    onDragEnd = { onEnd() },
-                    onDragCancel = { onCancel() },
+                    onDragStart = { callbacks.value.first() },
+                    onDragEnd = { callbacks.value.third() },
+                    onDragCancel = { cancel.value() },
                 ) { change, drag ->
                     change.consume()
-                    acc += drag.y
-                    onDrag(drag.y)
+                    callbacks.value.second(drag.y)
                 }
             },
         contentAlignment = Alignment.Center,
