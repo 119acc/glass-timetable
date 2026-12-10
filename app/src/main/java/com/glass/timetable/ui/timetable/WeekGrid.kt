@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,14 +43,10 @@ import ui.feice.mochi.theme.MochiTheme
 import kotlin.math.max
 
 /*
- * 布局方案参考（只借鉴成熟做法，代码按本项目数据模型重写）：
- * - ShiGuangSchedule/shiguangschedule (Apache-2.0) ScheduleGrid.kt：
- *   单个 Layout 摆放课程块 + drawBehind 画网格线 + 冲突块分栏；
- * - 6lanshen-dongye/MySchedule (MIT) ScheduleScreen.kt：
- *   课程块显示「课程名@教室」、节次列显示起止时间、整周滑动一次只翻一周。
- *
- * 之前的实现是「每个格子一个 Box + offset 绝对定位」，改课程位置要手算像素，
- * 课程冲突直接互相盖住，节次列也没有结束时间。这里换成上面两套项目验证过的结构。
+ * 布局方案参考：
+ * - ShiGuangSchedule/shiguangschedule (Apache-2.0) ScheduleGrid.kt：单个 Layout + 冲突分栏
+ * - 6lanshen-dongye/MySchedule (MIT) ScheduleScreen.kt：name@location、起止时间、一次翻一周
+ * 个性化参数（5/7 天、起始日、时间列、网格线、字号、内容样式、配色）按拾光的课表配置思路落实。
  */
 
 private val TimeColumnWidth = 46.dp
@@ -57,9 +54,10 @@ private val HeaderHeight = 40.dp
 private val DefaultCellHeight = 62.dp
 private val DefaultBlockCorner = 10.dp
 private val DefaultBlockGap = 3.dp
-private val DayCount = 7
 
-/** 周课表分页容器：左右滑动切换周，一次只翻一周。 */
+/** 一周实际显示的星期，1=周一 .. 7=周日；顺序即列顺序 */
+private val AllDays = (1..7).toList()
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WeekPager(
@@ -72,10 +70,16 @@ fun WeekPager(
     modifier: Modifier = Modifier,
     cancellations: List<CourseCancellation> = emptyList(),
     reschedules: List<CourseReschedule> = emptyList(),
+    displayDays: List<Int> = AllDays,
     cellHeight: Dp = DefaultCellHeight,
     blockCorner: Dp = DefaultBlockCorner,
     blockGap: Dp = DefaultBlockGap,
     blockAlpha: Float = 1f,
+    showTimeColumn: Boolean = true,
+    showGridLines: Boolean = true,
+    fontScale: Float = 1f,
+    contentStyle: Int = 1,
+    colorMode: Int = 0,
     showClassroom: Boolean = true,
     showTeacher: Boolean = true,
 ) {
@@ -87,7 +91,6 @@ fun WeekPager(
         state = pagerState,
         modifier = modifier.fillMaxWidth().height(HeaderHeight + cellHeight * maxPeriod),
         beyondViewportPageCount = 1,
-        // 一次手势最多翻一周，避免快速一划跨好几周找不到位置
         flingBehavior = PagerDefaults.flingBehavior(
             state = pagerState,
             pagerSnapDistance = PagerSnapDistance.atMost(1),
@@ -102,17 +105,22 @@ fun WeekPager(
             onCourseClick = onCourseClick,
             canceledCourseIds = cancellations.filter { it.week == page + 1 }.map { it.courseId }.toSet(),
             reschedules = reschedules.filter { it.week == page + 1 },
+            displayDays = displayDays,
             cellHeight = cellHeight,
             blockCorner = blockCorner,
             blockGap = blockGap,
             blockAlpha = blockAlpha,
+            showTimeColumn = showTimeColumn,
+            showGridLines = showGridLines,
+            fontScale = fontScale,
+            contentStyle = contentStyle,
+            colorMode = colorMode,
             showClassroom = showClassroom,
             showTeacher = showTeacher,
         )
     }
 }
 
-/** 一节课程在网格里的最终位置；subIndex/subCount 用来把重叠课程并排显示 */
 private data class GridBlock(
     val course: Course,
     val day: Int,
@@ -123,24 +131,19 @@ private data class GridBlock(
     val adjusted: Boolean = false,
 )
 
-/** 把这一周的课程转成网格块，并按重叠关系分栏（拾光的做法）。 */
+/** 只处理当前显示的星期；重叠课程按传递闭包分栏 */
 private fun buildBlocks(
     visible: List<Pair<Course, Boolean>>,
+    displayDays: List<Int>,
 ): List<GridBlock> {
-    val blocks = visible.map { (course, adjusted) ->
-        GridBlock(
-            course = course,
-            day = course.weekday,
-            start = course.startPeriod,
-            span = course.span,
-            adjusted = adjusted,
-        )
+    val shown = visible.filter { it.first.weekday in displayDays }
+    val blocks = shown.map { (course, adjusted) ->
+        GridBlock(course, course.weekday, course.startPeriod, course.span, adjusted = adjusted)
     }
     val result = mutableListOf<GridBlock>()
-    for (day in 1..DayCount) {
+    for (day in displayDays) {
         val dayBlocks = blocks.filter { it.day == day }.sortedWith(compareBy<GridBlock> { it.start }.thenBy { -it.span })
         if (dayBlocks.isEmpty()) continue
-        // 传递闭包求重叠簇：同一簇里的课程并排，互不重叠的仍占满整格
         val clusters = dayBlocks.indices.map { i ->
             val cluster = mutableSetOf(i)
             var changed = true
@@ -163,10 +166,7 @@ private fun buildBlocks(
         }
         dayBlocks.forEachIndexed { i, block ->
             val cluster = clusters[i]
-            result += block.copy(
-                subIndex = cluster.indexOf(i).coerceAtLeast(0),
-                subCount = cluster.size,
-            )
+            result += block.copy(subIndex = cluster.indexOf(i).coerceAtLeast(0), subCount = cluster.size)
         }
     }
     return result
@@ -183,13 +183,21 @@ fun WeekGrid(
     modifier: Modifier = Modifier,
     canceledCourseIds: Set<Long> = emptySet(),
     reschedules: List<CourseReschedule> = emptyList(),
+    displayDays: List<Int> = AllDays,
     cellHeight: Dp = DefaultCellHeight,
     blockCorner: Dp = DefaultBlockCorner,
     blockGap: Dp = DefaultBlockGap,
     blockAlpha: Float = 1f,
+    showTimeColumn: Boolean = true,
+    showGridLines: Boolean = true,
+    fontScale: Float = 1f,
+    contentStyle: Int = 1,
+    colorMode: Int = 0,
     showClassroom: Boolean = true,
     showTeacher: Boolean = true,
 ) {
+    val days = displayDays.ifEmpty { AllDays }
+    val dayCount = days.size
     val maxPeriod = max(
         periods.maxOfOrNull { it.number } ?: 10,
         courses.maxOfOrNull { it.endPeriod } ?: 10,
@@ -206,15 +214,14 @@ fun WeekGrid(
             )
             display to (adjust != null)
         }
-    val blocks = buildBlocks(visible)
+    val blocks = buildBlocks(visible, days)
     val gridColor = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.16f)
     val todayStart = WeekUtils.startOfDay(System.currentTimeMillis())
 
     Column(modifier.fillMaxWidth()) {
-        // ── 星期表头 ──
         Row(Modifier.fillMaxWidth().height(HeaderHeight)) {
-            Box(Modifier.width(TimeColumnWidth))
-            for (wd in 1..DayCount) {
+            if (showTimeColumn) Box(Modifier.width(TimeColumnWidth))
+            days.forEach { wd ->
                 val dayMillis = WeekUtils.weekMonday(semesterStart, week) + (wd - 1).toLong() * 86_400_000L
                 val isToday = WeekUtils.startOfDay(dayMillis) == todayStart
                 Column(
@@ -236,42 +243,21 @@ fun WeekGrid(
                         dayOfMonth(dayMillis),
                         color = if (isToday) MochiTheme.colorScheme.primary else MochiTheme.colorScheme.onSurfaceVariant,
                         fontSize = 10.sp,
-                        fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal,
                     )
                 }
             }
         }
 
-        // ── 网格：节次列 + 一个 Layout 摆所有课程块 ──
         Row(Modifier.fillMaxWidth().height(cellHeight * maxPeriod)) {
-            // 节次列：显示节号 + 起止时间
-            Column(Modifier.width(TimeColumnWidth)) {
-                for (p in 1..maxPeriod) {
-                    val period = periods.firstOrNull { it.number == p }
-                    Column(
-                        Modifier
-                            .height(cellHeight)
-                            .padding(start = 6.dp, top = 5.dp),
-                    ) {
-                        Text(
-                            p.toString(),
-                            color = MochiTheme.colorScheme.onSurface,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            lineHeight = 15.sp,
-                        )
-                        Text(
-                            period?.startTime.orEmpty(),
-                            color = MochiTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 9.sp,
-                            lineHeight = 11.sp,
-                        )
-                        Text(
-                            period?.endTime.orEmpty(),
-                            color = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            fontSize = 9.sp,
-                            lineHeight = 11.sp,
-                        )
+            if (showTimeColumn) {
+                Column(Modifier.width(TimeColumnWidth)) {
+                    for (p in 1..maxPeriod) {
+                        val period = periods.firstOrNull { it.number == p }
+                        Column(Modifier.height(cellHeight).padding(start = 6.dp, top = 5.dp)) {
+                            Text(p.toString(), color = MochiTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Bold, lineHeight = 15.sp)
+                            Text(period?.startTime.orEmpty(), color = MochiTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp, lineHeight = 11.sp)
+                            Text(period?.endTime.orEmpty(), color = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), fontSize = 9.sp, lineHeight = 11.sp)
+                        }
                     }
                 }
             }
@@ -280,33 +266,31 @@ fun WeekGrid(
                 Modifier
                     .weight(1f)
                     .height(cellHeight * maxPeriod)
-                    .drawBehind {
-                        val dayWidth = size.width / DayCount
-                        // 竖向实线（含最左、最右）
-                        for (j in 0..DayCount) {
-                            val x = j * dayWidth
-                            drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
-                        }
-                        // 横向虚线
-                        val dash = PathEffect.dashPathEffect(floatArrayOf(9f, 9f), 0f)
-                        for (i in 1..maxPeriod) {
-                            val y = i * cellHeight.toPx()
-                            drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f, pathEffect = dash)
-                        }
-                    },
+                    .then(
+                        if (showGridLines) {
+                            Modifier.drawBehind {
+                                val dayWidth = size.width / dayCount
+                                val rowPx = cellHeight.toPx()
+                                for (j in 0..dayCount) {
+                                    val x = j * dayWidth
+                                    drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
+                                }
+                                val dash = PathEffect.dashPathEffect(floatArrayOf(9f, 9f), 0f)
+                                for (i in 1..maxPeriod) {
+                                    val y = i * rowPx
+                                    drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f, pathEffect = dash)
+                                }
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
             ) {
-                // 空格点击层：只放点击盒，不画任何东西。放在课程块下面，
-                // 点到课程时由上面的卡片消费，点到空白才落到这一层。
                 Column {
                     for (p in 1..maxPeriod) {
                         Row(Modifier.fillMaxWidth().height(cellHeight)) {
-                            for (wd in 1..DayCount) {
-                                Box(
-                                    Modifier
-                                        .weight(1f)
-                                        .height(cellHeight)
-                                        .clickable { onCellClick(wd, p) },
-                                )
+                            days.forEach { wd ->
+                                Box(Modifier.weight(1f).height(cellHeight).clickable { onCellClick(wd, p) })
                             }
                         }
                     }
@@ -321,6 +305,9 @@ fun WeekGrid(
                                 corner = blockCorner,
                                 gap = blockGap,
                                 alpha = blockAlpha,
+                                fontScale = fontScale,
+                                contentStyle = contentStyle,
+                                colorMode = colorMode,
                                 showClassroom = showClassroom,
                                 showTeacher = showTeacher,
                                 onClick = { onCourseClick(block.course) },
@@ -328,21 +315,22 @@ fun WeekGrid(
                         }
                     },
                 ) { measurables, constraints ->
-                    val dayWidth = constraints.maxWidth / DayCount.toFloat()
+                    val dayWidth = constraints.maxWidth / dayCount.toFloat()
                     val placeables = measurables.mapIndexed { index, measurable ->
                         val block = blocks[index]
                         measurable.measure(
                             Constraints.fixed(
                                 width = (dayWidth / block.subCount).toInt(),
                                 height = (cellHeight * block.span).toPx().toInt(),
-                            )
+                            ),
                         )
                     }
                     layout(constraints.maxWidth, constraints.maxHeight) {
                         placeables.forEachIndexed { index, placeable ->
                             val block = blocks[index]
+                            val col = days.indexOf(block.day).coerceAtLeast(0)
                             placeable.placeRelative(
-                                x = ((block.day - 1) * dayWidth + block.subIndex * dayWidth / block.subCount).toInt(),
+                                x = (col * dayWidth + block.subIndex * dayWidth / block.subCount).toInt(),
                                 y = (cellHeight * (block.start - 1)).toPx().toInt(),
                             )
                         }
@@ -361,63 +349,67 @@ private fun CourseBlock(
     corner: Dp,
     gap: Dp,
     alpha: Float,
+    fontScale: Float,
+    contentStyle: Int,
+    colorMode: Int,
     showClassroom: Boolean,
     showTeacher: Boolean,
     onClick: () -> Unit,
 ) {
-    val tint = if (course.color != 0) Color(course.color) else MochiTheme.colorScheme.primary
+    val rawTint = if (course.color != 0) Color(course.color) else MochiTheme.colorScheme.primary
+    val tint = when (colorMode) {
+        1 -> lerp(rawTint, MochiTheme.colorScheme.surface, 0.45f)
+        3 -> MochiTheme.colorScheme.primary
+        else -> rawTint
+    }
+    val vivid = colorMode == 2
+    val a = alpha * if (vivid) 1.25f else if (colorMode == 1) 0.8f else 1f
     val shape = RoundedCornerShape(corner)
+    val s = fontScale.coerceIn(0.8f, 1.3f)
+
     Box(
         Modifier
             .padding(gap)
             .clip(shape)
             .background(
                 Brush.verticalGradient(
-                    listOf(tint.copy(alpha = 0.42f * alpha), tint.copy(alpha = 0.26f * alpha)),
+                    listOf(
+                        tint.copy(alpha = (0.42f * a).coerceAtMost(1f)),
+                        tint.copy(alpha = (0.26f * a).coerceAtMost(1f)),
+                    ),
                 ),
             )
-            .border(1.dp, tint.copy(alpha = 0.55f * alpha), shape)
+            .border(1.dp, tint.copy(alpha = (0.55f * a).coerceAtMost(1f)), shape)
             .clickable(onClick = onClick),
     ) {
-        // 顶部色条：拾光 / MySchedule 都用一条实色把课程块从网格里立起来
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(3.dp)
-                .background(tint.copy(alpha = alpha)),
-        )
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 5.dp, vertical = 4.dp),
-        ) {
+        Box(Modifier.fillMaxWidth().height(3.dp).background(tint.copy(alpha = a.coerceAtMost(1f))))
+        Column(Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 4.dp)) {
+            val title = when {
+                contentStyle == 0 -> course.name
+                !showClassroom || course.classroom.isBlank() -> course.name
+                else -> "${course.name}@${course.classroom}"
+            }
             Text(
-                text = if (!showClassroom || course.classroom.isBlank()) course.name else "${course.name}@${course.classroom}",
+                title,
                 color = MochiTheme.colorScheme.onSurface,
-                fontSize = if (span <= 1) 10.sp else 11.sp,
-                lineHeight = if (span <= 1) 12.sp else 14.sp,
+                fontSize = (if (span <= 1) 10f * s else 11f * s).sp,
+                lineHeight = (if (span <= 1) 12f * s else 14f * s).sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = if (span <= 1) 2 else 8,
+                maxLines = if (contentStyle == 2) 4 else if (span <= 1) 2 else 8,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (showTeacher && span >= 2 && course.teacher.isNotBlank()) {
-                Text(
-                    course.teacher,
-                    color = MochiTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 9.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            if (contentStyle == 2 && showClassroom && course.classroom.isNotBlank()) {
+                Text(course.classroom, color = MochiTheme.colorScheme.onSurfaceVariant, fontSize = (9f * s).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (showTeacher && contentStyle > 0 && span >= 2 && course.teacher.isNotBlank()) {
+                Text(course.teacher, color = MochiTheme.colorScheme.onSurfaceVariant, fontSize = (9f * s).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (contentStyle == 2 && span >= 3) {
+                Text(course.weeksLabel(), color = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f), fontSize = (8f * s).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (adjusted) {
-            Text(
-                "调",
-                Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp),
-                color = tint,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-            )
+            Text("调", Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp), color = tint, fontSize = 9.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

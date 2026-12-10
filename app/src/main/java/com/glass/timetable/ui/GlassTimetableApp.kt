@@ -48,7 +48,16 @@ fun GlassTimetableApp() {
                 AnimatedBackground(Modifier.fillMaxSize(), preset = wallpaper)
                 // 关掉 NavHost 的整页 windowGlass：浮层玻璃会回退到当前页面的 backdrop
                 // （Mochi 的 overlayBackdropSource 支持 page source），不需要再录一遍整页。
-                MochiNavHost(nav, Modifier.fillMaxSize(), windowGlass = false) { route ->
+                MochiNavHost(
+                    nav,
+                    Modifier.fillMaxSize(),
+                    windowGlass = false,
+                    // 侧推页底下默认会铺一层不透明 groupedBackground，把壁纸盖住。
+                    // 全应用只允许 AnimatedBackground 一处画底，这里必须透明。
+                    spec = ui.feice.mochi.navigation.MochiNavDefaults.spec(
+                        pushBackdrop = Color.Transparent,
+                    ),
+                ) { route ->
                     when (route) {
                         "home" -> HomeTabs(
                             vm,

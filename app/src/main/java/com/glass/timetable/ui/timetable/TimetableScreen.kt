@@ -62,6 +62,20 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
     val blockAlpha by vm.settings.blockAlpha.collectAsState()
     val showClassroom by vm.settings.showClassroom.collectAsState()
     val showTeacher by vm.settings.showTeacher.collectAsState()
+    val showWeekends by vm.settings.showWeekends.collectAsState()
+    val weekStartSunday by vm.settings.weekStartSunday.collectAsState()
+    val showTimeColumn by vm.settings.showTimeColumn.collectAsState()
+    val showGridLines by vm.settings.showGridLines.collectAsState()
+    val fontScale by vm.settings.fontScale.collectAsState()
+    val contentStyle by vm.settings.contentStyle.collectAsState()
+    val colorMode by vm.settings.colorMode.collectAsState()
+    val displayDays = remember(showWeekends, weekStartSunday) {
+        when {
+            !showWeekends -> (1..5).toList()
+            weekStartSunday -> listOf(7, 1, 2, 3, 4, 5, 6)
+            else -> (1..7).toList()
+        }
+    }
 
     val semId = semester?.id ?: 0L
     val start = semester?.startDate ?: 0L
@@ -189,10 +203,16 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                         semesterStart = start,
                         cancellations = cancellations,
                         reschedules = reschedules,
+                        displayDays = displayDays,
                         cellHeight = cellHeightDp.dp,
                         blockCorner = blockCornerDp.dp,
                         blockGap = blockGapDp.dp,
                         blockAlpha = blockAlpha / 100f,
+                        showTimeColumn = showTimeColumn,
+                        showGridLines = showGridLines,
+                        fontScale = fontScale / 100f,
+                        contentStyle = contentStyle,
+                        colorMode = colorMode,
                         showClassroom = showClassroom,
                         showTeacher = showTeacher,
                         onCellClick = { wd, p ->
