@@ -7,6 +7,7 @@ import com.glass.timetable.GlassApp
 import com.glass.timetable.data.BackupModel
 import com.glass.timetable.data.BackupModelMapper
 import com.glass.timetable.data.DefaultData
+import com.glass.timetable.data.CourseColors
 import com.glass.timetable.data.IcsExporter
 import com.glass.timetable.data.ShiguangFile
 import com.glass.timetable.data.ShiguangJson
@@ -146,7 +147,10 @@ class TimetableViewModel : ViewModel() {
     suspend fun importCourses(list: List<Course>, replaceExisting: Boolean): Boolean {
         val semId = activeSemester.value?.id ?: return false
         return runCatching {
-            val courses = list.map { it.copy(semesterId = semId, id = 0) }
+            // 教务课表一般不带颜色，导入时按「同名同色、相邻不撞色」自动配一遍，
+            // 否则几十门课全是同一个色，课表看起来像没上色。
+            val colored = CourseColors.assignPalette(list)
+            val courses = colored.map { it.copy(semesterId = semId, id = 0) }
             if (replaceExisting) repo.replaceCourses(semId, courses) else repo.insertCourses(courses)
             refreshReminders()
             true
@@ -208,8 +212,10 @@ class TimetableViewModel : ViewModel() {
             repo.replacePeriods(slots.sortedBy { it.number }.map { Period(it.number, it.startTime, it.endTime, "") })
         }
         val parsed = ShiguangJson.toCourses(file, semesterId, totalWeeks)
-        if (replaceExisting) repo.replaceCourses(semesterId, parsed.courses)
-        else repo.insertCourses(parsed.courses)
+        // 拾光没带颜色的课也补一遍自动配色，不留下 -1 的灰块
+        val colored = CourseColors.assignPalette(parsed.courses)
+        if (replaceExisting) repo.replaceCourses(semesterId, colored)
+        else repo.insertCourses(colored)
         refreshReminders()
         parsed.courses.isNotEmpty()
     }.onFailure { Log.e("TimetableVM", "importShiguang failed", it) }.getOrDefault(false)

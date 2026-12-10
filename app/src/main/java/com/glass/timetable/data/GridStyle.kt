@@ -17,9 +17,9 @@ data class GridStyle(
     val headerHeight: Int = 40,
     val timeColumnWidth: Int = 46,
     // —— 课程块外观 ——
-    val corner: Int = 10,
+    val corner: Int = 12,
     val outerPad: Int = 3,
-    val innerPad: Int = 5,
+    val innerPad: Int = 6,
     val alpha: Int = 100,
     val fontScale: Int = 100,
     /** 0=无边框 1=实线 2=虚线（对应拾光 BorderType） */
@@ -59,8 +59,31 @@ data class GridStyle(
         palette.getOrElse(index) { palette.first() }
 
     companion object {
-        /** 12 组浅/深成对配色，浅色用柔和粉彩、深色用同色相的深色，和拾光的配色池一致。 */
+        /**
+         * 12 组浅/深成对配色。
+         *
+         * 拾光自带的那套是高饱和糖果色（FFCC99/99FFFF 之类），铺满一屏很扎眼，
+         * 叠在液态玻璃上会把玻璃染成塑料片。这里换成「同色相、低饱和」的一对：
+         * 浅色是带灰度的粉彩（块上黑字清晰），深色是中等明度的同色相（不是近乎黑的深棕，
+         * 否则在深色背景上整块糊掉）。12 组色相均匀铺开，相邻两门课不会撞色。
+         */
         val DefaultPalette = listOf(
+            DualTone(0xFFFFB1A6, 0xFF9A4B40), // 珊瑚
+            DualTone(0xFFFFC48C, 0xFF9A6236), // 蜜橘
+            DualTone(0xFFFFD684, 0xFF8F6D26), // 琥珀
+            DualTone(0xFFCBE394, 0xFF5E7736), // 抹茶
+            DualTone(0xFFA6DBBC, 0xFF3B775A), // 薄荷
+            DualTone(0xFF96D6DA, 0xFF2E6B6F), // 湖水
+            DualTone(0xFFA2C8EC, 0xFF35608A), // 天空
+            DualTone(0xFFAAB2E5, 0xFF4A5490), // 靛蓝
+            DualTone(0xFFC4B0EA, 0xFF5F4E8C), // 薰衣草
+            DualTone(0xFFE8AFD0, 0xFF874867), // 玫瑰
+            DualTone(0xFFFFB8BF, 0xFF914C56), // 蜜桃
+            DualTone(0xFFCCCFD8, 0xFF4E525C), // 石墨
+        )
+
+        /** 老版本（拾光原色）的默认池，用于把没改过配色的老存档平滑升级到新默认。 */
+        val LegacyPalette = listOf(
             DualTone(0xFFFFCC99, 0xFF663300),
             DualTone(0xFFFFE699, 0xFF664D00),
             DualTone(0xFFE6FF99, 0xFF4D6600),

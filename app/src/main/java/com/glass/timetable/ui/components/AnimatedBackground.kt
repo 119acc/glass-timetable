@@ -34,6 +34,7 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import com.glass.timetable.ui.theme.LocalGlassStrength
 import ui.feice.mochi.anim.LocalMochiReduceMotion
 import ui.feice.mochi.theme.MochiTheme
 
@@ -82,9 +83,14 @@ fun AnimatedBackground(
         else -> colors.tertiary
     }
 
+    // 只有「没有玻璃」时才让背景漂移。
+    // 这层是玻璃的 backdrop 采样源，它每动一次就要重录一遍整窗背景；
+    // 开着玻璃还让它动，等于每秒十几次全窗截图 —— 切页卡顿、转场时卡片上一片糊，
+    // 都是这么来的。关掉玻璃（低端机档位）没东西采样，动画才是免费的。
+    val animate = LocalGlassStrength.current <= 0
     var t by remember { mutableFloatStateOf(0.5f) }
-    LaunchedEffect(flat, lifecycle, image) {
-        if (flat || image != null) {
+    LaunchedEffect(flat, lifecycle, image, animate) {
+        if (flat || image != null || !animate) {
             t = 0.5f
             return@LaunchedEffect
         }
@@ -92,7 +98,10 @@ fun AnimatedBackground(
             while (isActive) {
                 val phase = (SystemClock.uptimeMillis() % 22_000L) / 22_000f
                 t = if (phase < 0.5f) phase * 2f else (1f - phase) * 2f
-                delay(100L)
+                // 200ms 一帧（约 5fps）。这层是玻璃的 backdrop 采样源，每更新一次
+                // 就要重录一遍整窗背景；22 秒才漂一个来回的极慢变化，5fps 肉眼无感，
+                // 但整窗重录的次数直接降到原来的三分之一，切页和滑动明显顺。
+                delay(200L)
             }
         }
     }

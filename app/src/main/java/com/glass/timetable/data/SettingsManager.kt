@@ -85,7 +85,14 @@ class SettingsManager(context: Context) {
     /** 首次升级时把旧的散装 key 迁移进 GridStyle，用户此前的调整不会丢。 */
     private fun loadGridStyle(): GridStyle {
         prefs.getString(KEY_GRID_STYLE, null)?.let { raw ->
-            runCatching { json.decodeFromString(GridStyle.serializer(), raw) }.getOrNull()?.let { return it }
+            runCatching { json.decodeFromString(GridStyle.serializer(), raw) }.getOrNull()?.let { saved ->
+                // 没动过配色池的老存档直接升级到新默认（拾光那套高饱和糖果色太扎眼）。
+                // 用户自己改过色的池子一律原样保留。
+                if (saved.palette == GridStyle.LegacyPalette) {
+                    return saved.copy(palette = GridStyle.DefaultPalette)
+                }
+                return saved
+            }
         }
         val legacy = GridStyle(
             cellHeight = prefs.getInt("timetable_cell_height", 62),

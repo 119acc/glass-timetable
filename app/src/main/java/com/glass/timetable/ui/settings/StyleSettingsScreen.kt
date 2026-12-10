@@ -1,6 +1,7 @@
 package com.glass.timetable.ui.settings
 
 import com.glass.timetable.ui.components.GlassListCard
+import com.glass.timetable.ui.components.StyleSliderRow
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -60,7 +61,6 @@ import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
-import ui.feice.mochi.list.MochiListSliderRow
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.picker.MochiColorWell
@@ -153,7 +153,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
                             )
                         }
                     }
-                    MochiListSliderRow(
+                    StyleSliderRow(
                         value = wallpaperDim.toFloat(),
                         onValueChange = { vm.settings.setWallpaperDim(it.toInt()) },
                         valueRange = 0f..70f,
@@ -225,7 +225,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
         item {
             MochiListSection(header = "网格尺寸") {
                 GlassListCard {
-                    MochiListSliderRow(
+                    StyleSliderRow(
                         value = style.cellHeight.toFloat(),
                         onValueChange = { v -> update { it.copy(cellHeight = v.toInt()) } },
                         valueRange = 40f..120f,
@@ -233,7 +233,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
                         title = "节次高度",
                         valueText = "${style.cellHeight} dp",
                     )
-                    MochiListSliderRow(
+                    StyleSliderRow(
                         value = style.timeColumnWidth.toFloat(),
                         onValueChange = { v -> update { it.copy(timeColumnWidth = v.toInt()) } },
                         valueRange = 24f..80f,
@@ -241,7 +241,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
                         title = "时间列宽度",
                         valueText = "${style.timeColumnWidth} dp",
                     )
-                    MochiListSliderRow(
+                    StyleSliderRow(
                         value = style.headerHeight.toFloat(),
                         onValueChange = { v -> update { it.copy(headerHeight = v.toInt()) } },
                         valueRange = 30f..72f,
@@ -266,7 +266,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    MochiListSliderRow(
+                    StyleSliderRow(
                         value = style.corner.toFloat(),
                         onValueChange = { v -> update { it.copy(corner = v.toInt()) } },
                         valueRange = 0f..24f,
@@ -274,7 +274,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
                         title = "圆角",
                         valueText = "${style.corner} dp",
                     )
-                    MochiListSliderRow(
+                    StyleSliderRow(
                         value = style.outerPad.toFloat(),
                         onValueChange = { v -> update { it.copy(outerPad = v.toInt()) } },
                         valueRange = 0f..8f,
@@ -282,7 +282,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
                         title = "块间距",
                         valueText = "${style.outerPad} dp",
                     )
-                    MochiListSliderRow(
+                    StyleSliderRow(
                         value = style.innerPad.toFloat(),
                         onValueChange = { v -> update { it.copy(innerPad = v.toInt()) } },
                         valueRange = 0f..12f,
@@ -290,7 +290,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
                         title = "块内边距",
                         valueText = "${style.innerPad} dp",
                     )
-                    MochiListSliderRow(
+                    StyleSliderRow(
                         value = style.alpha.toFloat(),
                         onValueChange = { v -> update { it.copy(alpha = v.toInt()) } },
                         valueRange = 10f..100f,
@@ -298,7 +298,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
                         title = "不透明度",
                         valueText = "${style.alpha}%",
                     )
-                    MochiListSliderRow(
+                    StyleSliderRow(
                         value = style.fontScale.toFloat(),
                         onValueChange = { v -> update { it.copy(fontScale = v.toInt()) } },
                         valueRange = 50f..200f,

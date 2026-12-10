@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +36,9 @@ import com.glass.timetable.data.CourseColors
 import com.glass.timetable.data.GridStyle
 import com.glass.timetable.data.entity.Course
 import com.glass.timetable.ui.theme.LocalGlassStrength
+import com.glass.timetable.ui.theme.LocalGlassSuspended
+import com.glass.timetable.ui.theme.LocalWallpaperBackdrop
+import ui.feice.mochi.effect.glass.LocalMochiBackdrop
 import ui.feice.mochi.effect.glass.MochiGlassSurface
 import ui.feice.mochi.theme.MochiGlass
 import ui.feice.mochi.theme.MochiGlassStyle
@@ -68,6 +73,7 @@ fun CourseBlockSurface(
     val textColor = style.courseTextColor?.let { Color(it) } ?: colors.onSurface
     val subColor = style.courseTextColor?.let { Color(it).copy(alpha = 0.72f) } ?: colors.onSurfaceVariant
     val glassStrength = LocalGlassStrength.current
+    val suspended = LocalGlassSuspended.current
 
     val borderModifier = when {
         lifted -> Modifier.border(2.dp, colors.primary, shape)
@@ -100,30 +106,42 @@ fun CourseBlockSurface(
     // 深色模式下颜色池本身是暗色，再叠在暗背景上会整块糊掉，
     // 提亮一点让玻璃有自己的亮度（iOS 深色模式的彩色玻璃也是亮的，不是暗的）。
     val glassTint = if (isDark) lerp(tint, Color.White, 0.22f) else tint
-    val material = MochiGlass(
-        style = MochiGlassStyle.Thick,
-        tint = glassTint.copy(alpha = (0.26f + 0.18f * a).coerceIn(0f, 1f)),
-        fallback = glassTint.copy(alpha = (0.30f + 0.30f * a).coerceIn(0f, 1f)),
-        adaptive = true,
-    )
+    val material = remember(glassTint, a, lifted) {
+        MochiGlass(
+            // 只有被拿起来的块用厚玻璃（块大、瞬时、看得清），常态用 Regular：
+            // 一屏十几块全是 Thick 时每块都要多跑一层全分辨率收尾，滑动明显掉帧。
+            style = if (lifted) MochiGlassStyle.Thick else MochiGlassStyle.Regular,
+            tint = glassTint.copy(alpha = (0.55f + 0.25f * a).coerceIn(0f, 1f)),
+            fallback = glassTint.copy(alpha = (0.62f + 0.28f * a).coerceIn(0f, 1f)),
+            // 自适应亮度要每 250ms 做一次 PixelCopy，一屏十几块就是每秒几十次截图，
+            // 课表滑动会直接卡死；块上的文字对比度靠 fallback 和色条保证即可。
+            adaptive = false,
+        )
+    }
+    val pinnedBackdrop = LocalWallpaperBackdrop.current
 
-    if (glassStrength > 0) {
-        MochiGlassSurface(
-            modifier = modifier
-                .shadow(
-                    elevation = if (lifted) 12.dp else 3.dp,
-                    shape = shape,
-                    clip = false,
-                    ambientColor = tint.copy(alpha = 0.55f),
-                    spotColor = Color.Transparent,
-                )
-                .clip(shape)
-                .then(borderModifier)
-                .then(rim),
-            cornerRadius = style.corner.dp,
-            material = material,
+    if (glassStrength > 0 && !suspended) {
+        // 钉死采样根层壁纸：不然切周时玻璃采到的是上一周的页面内容，块上会有残影
+        CompositionLocalProvider(
+            LocalMochiBackdrop provides (pinnedBackdrop ?: LocalMochiBackdrop.current),
         ) {
-            BlockContent(course, style, tint, a, s, textColor, subColor, span, adjusted, startTime, lifted)
+            MochiGlassSurface(
+                modifier = modifier
+                    .shadow(
+                        elevation = if (lifted) 12.dp else 3.dp,
+                        shape = shape,
+                        clip = false,
+                        ambientColor = tint.copy(alpha = 0.55f),
+                        spotColor = Color.Transparent,
+                    )
+                    .clip(shape)
+                    .then(borderModifier)
+                    .then(rim),
+                cornerRadius = style.corner.dp,
+                material = material,
+            ) {
+                BlockContent(course, style, tint, a, s, textColor, subColor, span, adjusted, startTime, lifted)
+            }
         }
     } else {
         // 玻璃关闭：回到原来的渐变色块，保证低端机也能跑

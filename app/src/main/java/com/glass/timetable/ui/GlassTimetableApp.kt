@@ -16,6 +16,8 @@ import com.glass.timetable.ui.imports.JiaowuImportScreen
 import com.glass.timetable.ui.stats.StatsScreen
 import com.glass.timetable.ui.tasks.TasksScreen
 import com.glass.timetable.ui.theme.GlassTimetableTheme
+import com.glass.timetable.ui.theme.LocalGlassSuspended
+import com.glass.timetable.ui.theme.LocalWallpaperBackdrop
 import com.glass.timetable.ui.settings.AcademicSettingsScreen
 import com.glass.timetable.ui.settings.SettingsScreenHost
 import com.glass.timetable.ui.settings.StyleSettingsScreen
@@ -60,7 +62,17 @@ fun GlassTimetableApp() {
                     imagePath = wallpaperImage,
                     dim = wallpaperDim,
                 )
-                CompositionLocalProvider(LocalMochiBackdrop provides backdrop) {
+                // 导航器一进入转场就挂起玻璃：卡片改磨砂实底，避免采样坐标错位拖出糊影
+                val transitioning = nav.isTransitioning
+                CompositionLocalProvider(
+                    LocalGlassSuspended provides transitioning,
+                    LocalMochiBackdrop provides backdrop,
+                    // 单独记一份，让卡片/课程块可以「钉死」采样根层壁纸。
+                    // 只给 LocalMochiBackdrop 的话，Mochi 的页面容器会插进自己的
+                    // page source，切页时玻璃还在采样上一页的内容 —— 就是转场时
+                    // 卡片上出现旧页面重影（一块糊、一块清）的原因。
+                    LocalWallpaperBackdrop provides backdrop,
+                ) {
                     // 关掉 NavHost 的整页 windowGlass：浮层玻璃会回退到当前页面的 backdrop
                     // （Mochi 的 overlayBackdropSource 支持 page source），不需要再录一遍整页。
                     MochiNavHost(
