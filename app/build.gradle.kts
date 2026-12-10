@@ -96,11 +96,10 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
 
     // Mochi Compose — iOS 26 style: liquid glass (AGSL), spring motion, G2 corners.
+    // Stitches mature OSS modules: Kyant0/Capsule (G2 shapes), Kyant0/AndroidLiquidGlass
+    // (backdrop capture), Cresto (overscroll spring), WebGL liquid shader recipe.
     implementation("io.github.feice11:mochi-compose:0.3.0")
     implementation("io.github.feice11:mochi-icons:0.3.0")
-
-    // Haze — backdrop blur with downsampling (inputScale); used for perf PoC.
-    implementation("dev.chrisbanes.haze:haze:1.7.1")
 
     // Room: local SQLite persistence
     implementation("androidx.room:room-runtime:2.8.5")
