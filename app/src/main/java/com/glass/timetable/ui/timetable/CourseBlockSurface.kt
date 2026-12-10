@@ -211,96 +211,93 @@ private fun BoxScope.BlockContent(
                 maxLines = 1,
             )
         }
-        // 教室后缀单独拿出来：窄格里「课名@教室」挤一行时，被拆的往往不是课名而是「@L30 / 2」，
-        // 比课名断行还难看。放不下一行就把它挪到下面一行。
-        val roomSuffix = when {
-            style.contentStyle == 0 || !style.showClassroom || course.classroom.isBlank() -> null
-            style.removeAt -> " ${course.classroom}"
-            else -> "@${course.classroom}"
-        }
+        // 看课表第一眼要回答的是「在哪儿上课」，所以地点是主信息，课名是次信息。
+        // 旧版把教室挤成课名后面的 @L302 小字，窄格里最先被省略的恰恰是它 —— 本末倒置。
+        // 现在：地点单独一行、和课名同级字号；课名在下面一行，过长就省略课名，不动地点。
         val baseTitle = if (span <= 1) 10f * s else 11f * s
+        val lineH = if (span <= 1) 12f * s else 14f * s
+        val compact = style.contentStyle == 0
+        val hasRoom = style.showClassroom && course.classroom.isNotBlank()
+        val teacherLine = style.showTeacher && course.teacher.isNotBlank() && style.contentStyle > 0
+
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val availPx = constraints.maxWidth.toFloat()
-            val titleLines = if (style.contentStyle == 2) 4 else if (span <= 1) 2 else 8
-            val lineH = (if (span <= 1) 12f * s else 14f * s)
-            val inline = course.name + (roomSuffix ?: "")
-            // 排版测量不便宜，按「文字 + 字号 + 可用宽度」记一份，重组时不用重算
-            val inlineFits = remember(inline, baseTitle, availPx) {
-                roomSuffix == null || fitsOneLine(inline, baseTitle, availPx, measurer)
-            }
-            if (inlineFits) {
+            if (compact || !hasRoom) {
+                // 精简模式（0）：课名 + 地点拼成一串，信息密度优先。
+                // 没填地点时标准 / 详细模式也走这里 —— 没有地点可突出，课名就是唯一主行。
+                val suffix = if (compact && hasRoom) {
+                    if (style.removeAt) " ${course.classroom}" else "@${course.classroom}"
+                } else {
+                    null
+                }
+                val text = course.name + (suffix ?: "")
+                val lines = if (compact) {
+                    if (style.contentStyle == 2) 4 else if (span <= 1) 2 else 8
+                } else {
+                    if (span <= 1) 2 else 6
+                }
                 // 窄格里最难看的是英文课名被拦腰拆开（Chem / istry）。量一下最长那个词要占多宽，
                 // 装不下就先把字号压一档，压到 62% 还装不下才允许断词。
                 // 中文逐字断行本来就是正常排版，所以只有拉丁词才触发缩放。
-                val shrink = remember(inline, baseTitle, availPx) {
-                    fitScale(inline, baseTitle, availPx, measurer)
+                val shrink = remember(text, baseTitle, availPx) {
+                    fitScale(text, baseTitle, availPx, measurer)
                 }
                 Text(
-                    inline,
+                    text,
                     color = textColor,
                     fontSize = (baseTitle * shrink).sp,
                     lineHeight = (lineH * shrink).sp,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = textAlign,
-                    maxLines = titleLines,
+                    maxLines = lines,
                     overflow = TextOverflow.Ellipsis,
                 )
             } else {
-                val roomText = roomSuffix ?: ""
-                val shrink = remember(course.name, baseTitle, availPx) {
-                    fitScale(course.name, baseTitle, availPx, measurer)
-                }
-                // 教室号短（@C102），缩到 62% 往往就够一行放下了 —— 与其截成「@C1…」，
-                // 不如让这一行小一号。字号已经比课名小，再小也还是读得出来。
-                val roomBase = baseTitle * 0.86f
-                val roomShrink = remember(roomText, roomBase, availPx) {
-                    shrinkToFit(roomText, roomBase, availPx, measurer)
-                }
-                // 注意：BoxWithConstraints 的 content 是 BoxScope，两个 Text 直接放进去会叠在一起，
+                // 注意：BoxWithConstraints 的 content 是 BoxScope，两行文字直接放进去会叠在一起，
                 // 这里必须自己套一层 Column。
                 Column(
                     horizontalAlignment = if (style.hCenter) Alignment.CenterHorizontally else Alignment.Start,
                 ) {
+                    // 地点：主行。只允许一行，放不下先缩字号（下限 0.72，再小就读不出楼号了），
+                    // 还放不下才省略 —— 地点的省略永远是最后一步。
+                    val roomShrink = remember(course.classroom, baseTitle, availPx) {
+                        shrinkToFit(course.classroom, baseTitle, availPx, measurer, minScale = 0.72f)
+                    }
                     Text(
-                        course.name,
+                        course.classroom,
                         color = textColor,
-                        fontSize = (baseTitle * shrink).sp,
-                        lineHeight = (lineH * shrink).sp,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = textAlign,
-                        maxLines = (titleLines - 1).coerceAtLeast(1),
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        roomText,
-                        color = subColor,
-                        fontSize = (roomBase * roomShrink).sp,
-                        lineHeight = (lineH * 0.86f * roomShrink).sp,
-                        fontWeight = FontWeight.Medium,
+                        fontSize = (baseTitle * roomShrink).sp,
+                        lineHeight = (lineH * roomShrink).sp,
+                        fontWeight = FontWeight.Bold,
                         textAlign = textAlign,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    // 课名：次行，比地点小一档但仍然是正文级字号，不是脚注。
+                    // 空间不够时它先让步（省略号在它身上），不抢地点的位置。
+                    val nameSize = baseTitle * 0.88f
+                    val nameShrink = remember(course.name, nameSize, availPx) {
+                        fitScale(course.name, nameSize, availPx, measurer)
+                    }
+                    Text(
+                        course.name,
+                        color = textColor.copy(alpha = 0.90f),
+                        fontSize = (nameSize * nameShrink).sp,
+                        lineHeight = (lineH * 0.88f * nameShrink).sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = textAlign,
+                        maxLines = if (span <= 1) 2 else 6,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
-        if (style.contentStyle == 2 && style.showClassroom && course.classroom.isNotBlank()) {
-            Text(
-                course.classroom,
-                color = subColor,
-                fontSize = (9f * s).sp,
-                lineHeight = (11f * s).sp,
-                textAlign = textAlign,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (style.showTeacher && style.contentStyle > 0 && span >= 2 && course.teacher.isNotBlank()) {
+        if (teacherLine) {
             Text(
                 course.teacher,
                 color = subColor,
-                fontSize = (9f * s).sp,
-                lineHeight = (11f * s).sp,
+                fontSize = (8.5f * s).sp,
+                lineHeight = (10.5f * s).sp,
                 textAlign = textAlign,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -335,7 +332,13 @@ private fun BoxScope.BlockContent(
  * 和 [fitScale] 的区别是不挑「最长词」—— 教室号这种短串只要整体塞得进就行，
  * 缩到 0.55 也比截成「@C1…」强。
  */
-private fun shrinkToFit(text: String, fontSizeSp: Float, availPx: Float, measurer: TextMeasurer): Float {
+private fun shrinkToFit(
+    text: String,
+    fontSizeSp: Float,
+    availPx: Float,
+    measurer: TextMeasurer,
+    minScale: Float = 0.55f,
+): Float {
     if (availPx <= 0f) return 1f
     val needed = measurer.measure(
         text = AnnotatedString(text),
@@ -344,7 +347,7 @@ private fun shrinkToFit(text: String, fontSizeSp: Float, availPx: Float, measure
         softWrap = false,
     ).size.width
     if (needed <= 0) return 1f
-    return (availPx * 0.96f / needed).coerceIn(0.55f, 1f)
+    return (availPx * 0.96f / needed).coerceIn(minScale, 1f)
 }
 
 /** 这段文字在给定字号下能不能一行放得下（留 3% 余量，卡边界会被挤断）。 */

@@ -91,6 +91,8 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
     var editorVisible by remember { mutableStateOf(false) }
     var rescheduleCourse by remember { mutableStateOf<Course?>(null) }
     var rescheduleVisible by remember { mutableStateOf(false) }
+    // 点课程块的第一站是「看这节课」，不是「改这节课」
+    var detail by remember { mutableStateOf<Course?>(null) }
     // 长按周胶囊 → 快捷跳周面板
     var quickPick by remember { mutableStateOf(false) }
 
@@ -187,14 +189,9 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                                 editorVisible = true
                             },
                             onCourseClick = { clicked ->
-                                val base = courses.firstOrNull { it.id == clicked.id } ?: clicked
-                                if (reschedules.any { it.courseId == base.id && it.week == shownWeek }) {
-                                    rescheduleCourse = base
-                                    rescheduleVisible = true
-                                } else {
-                                    editing = base
-                                    editorVisible = true
-                                }
+                                // 先看详情，要不要改由详情里的「编辑 / 本周调课 / 本周停课」决定。
+                                // 直接弹编辑表单等于替用户预设了「我要改」，还容易误触改坏排课。
+                                detail = courses.firstOrNull { it.id == clicked.id } ?: clicked
                             },
                         )
                         // 整学期还没有任何课程时，在网格中央给一条轻量引导（不拦截点击，点空格仍可添加）。
@@ -269,7 +266,7 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                 }
                 item {
                     Text(
-                        "点击空白格添加，点击卡片编辑，长按卡片可拖动 / 上下拉伸调整时间 · 共 ${courses.size} 条排课",
+                        "点击空白格添加，点击卡片查看详情，长按卡片可拖动 / 上下拉伸调整时间 · 共 ${courses.size} 条排课",
                         Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         color = MochiTheme.colorScheme.onSurfaceVariant,
                     )
@@ -292,6 +289,37 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                 }
             },
             onDismiss = { quickPick = false },
+        )
+    }
+
+    val detailCourse = detail
+    if (detailCourse != null) {
+        val adjusted = reschedules.firstOrNull { it.courseId == detailCourse.id && it.week == shownWeek }
+        val periodsStart = periods.firstOrNull { it.number == detailCourse.startPeriod }?.startTime
+        val periodsEnd = periods.firstOrNull { it.number == detailCourse.endPeriod }?.endTime
+        CourseDetailDialog(
+            visible = true,
+            course = detailCourse,
+            week = shownWeek,
+            timeText = if (periodsStart != null && periodsEnd != null) "$periodsStart - $periodsEnd" else null,
+            classroomText = adjusted?.classroom?.ifBlank { null } ?: detailCourse.classroom.ifBlank { null },
+            adjustedThisWeek = adjusted != null,
+            canceledThisWeek = cancellations.any { it.courseId == detailCourse.id && it.week == shownWeek },
+            onDismiss = { detail = null },
+            onEdit = {
+                editing = detailCourse
+                editorVisible = true
+                detail = null
+            },
+            onReschedule = {
+                rescheduleCourse = detailCourse
+                rescheduleVisible = true
+                detail = null
+            },
+            onCancelWeek = {
+                vm.cancelCourseWeek(detailCourse, shownWeek)
+                detail = null
+            },
         )
     }
 

@@ -36,7 +36,11 @@ data class GridStyle(
     val hCenter: Boolean = false,
     val vCenter: Boolean = false,
     // —— 内容与配色 ——
-    /** 0=精简 1=标准 2=详细 */
+    /**
+     * 课程块里的信息层级。默认 1（标准）—— 看课表第一眼要回答的是「在哪儿上课」，
+     * 所以地点是主行（和课名同级字号），课名在下面一行；课名过长先省略课名，不动地点。
+     * 0=精简（课名+地点挤一行） 1=标准（地点主行 + 课名次行） 2=详细（再加教师、周次）
+     */
     val contentStyle: Int = 1,
     /** 0=原色 1=柔和 2=鲜明 3=单色 */
     val colorMode: Int = 0,

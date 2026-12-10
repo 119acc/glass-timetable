@@ -5,9 +5,20 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import ui.feice.mochi.basic.MochiTabBar
+import ui.feice.mochi.basic.rememberMochiTabBarScrollBehavior
+import ui.feice.mochi.navigation.LocalMochiBottomBarInset
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -43,9 +54,8 @@ import ui.feice.mochi.effect.glass.LocalMochiBackdrop
 import ui.feice.mochi.effect.glass.mochiBackdropSource
 import ui.feice.mochi.effect.glass.rememberMochiBackdrop
 import ui.feice.mochi.navigation.MochiNavHost
-import ui.feice.mochi.navigation.MochiTabScaffold
+import ui.feice.mochi.navigation.mochiHideWhenCovered
 import ui.feice.mochi.navigation.rememberMochiNavigator
-import ui.feice.mochi.navigation.rememberMochiTabScaffoldState
 import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.ui.unit.dp
 
@@ -139,7 +149,8 @@ fun GlassTimetableApp() {
 }
 
 @Composable
-private fun HomeTabs(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenGrades: () -> Unit) {    val tabs = remember {
+private fun HomeTabs(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenGrades: () -> Unit) {
+    val tabs = remember {
         persistentListOf(
             MochiTabItem(
                 label = "课表",
@@ -159,7 +170,15 @@ private fun HomeTabs(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenG
             ) { tint -> MochiIonicon("stats-chart", tint = tint) },
         )
     }
-    val state = rememberMochiTabScaffoldState()
+    // 不再用 MochiTabScaffold：它的页面转场（预热 + 0.42s 景深弹簧）不可配，切一次标签要等小半秒。
+    // 这里自己拼 Scaffold —— 标签栏、底部留白、滚动收起这三件都是 public 的，页面转场交给 TabPages
+    // 做 150ms 纯淡入淡出，观感立刻跟手。
+    var selected by rememberSaveable { mutableIntStateOf(0) }
+    val scrollBehavior = rememberMochiTabBarScrollBehavior()
+    // 玻璃标签栏的采样源：录这一层的页面内容，栏里的玻璃才有真正被折射的内容
+    val backdrop = rememberMochiBackdrop(Color.Transparent)
+    var barPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
     // itemWidth 从默认 92dp 降到 76dp：4 个 Tab × 76 = 304，加上 TabBar 两侧 padding 在 360dp 宽屏里不会被压缩截断文字
     val behavior = MochiTabBarDefaults.behavior(itemWidth = 76.dp)
     // 玻璃标签栏默认用中性灰选中块；改成主题色半透明高亮 + 主题色图标，和整体液态玻璃配色统一。
@@ -170,21 +189,43 @@ private fun HomeTabs(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenG
         selectedContent = MochiTheme.colorScheme.primary,
         content = MochiTheme.colorScheme.onSurfaceVariant,
     )
-    MochiTabScaffold(
-        items = tabs,
-        state = state,
-        behavior = behavior,
-        colors = tabColors,
-        // 页面底透明，让壁纸透出来——课表外观里的「壁纸」预设才有意义。
-        // 玻璃标签栏取样的是这一层的页面内容 + 底色，透明时取样到的是壁纸，观感更统一。
-        background = Color.Transparent,
-    ) { index ->
-        when (index) {
-            0 -> TimetableScreen(vm, onOpenSettings)
-            1 -> TodayScreen(vm, onOpenSettings)
-            2 -> TasksScreen(vm, onOpenSettings)
-            else -> StatsScreen(vm, onOpenSettings, onOpenGrades)
+    Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalMochiBottomBarInset provides with(density) { barPx.toDp() }) {
+            TabPages(
+                selected = selected,
+                modifier = Modifier
+                    .fillMaxSize()
+                    // 页面底透明，让壁纸透出来——课表外观里的「壁纸」预设才有意义
+                    .mochiBackdropSource(backdrop)
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+            ) { index ->
+                when (index) {
+                    0 -> TimetableScreen(vm, onOpenSettings)
+                    1 -> TodayScreen(vm, onOpenSettings)
+                    2 -> TasksScreen(vm, onOpenSettings)
+                    else -> StatsScreen(vm, onOpenSettings, onOpenGrades)
+                }
+            }
         }
+        MochiTabBar(
+            selectedIndex = selected,
+            onSelect = {
+                selected = it
+                scrollBehavior.expand()
+            },
+            items = tabs,
+            colors = tabColors,
+            behavior = behavior,
+            backdrop = backdrop,
+            scrollBehavior = scrollBehavior,
+            onReselect = { scrollBehavior.expand() },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                // 量的是含留白的整块高度；收起时的位移不影响它，正文底部不跟着跳
+                .onSizeChanged { barPx = it.height }
+                .mochiHideWhenCovered()
+                .padding(horizontal = 24.dp, vertical = 12.dp),
+        )
     }
 }
 
