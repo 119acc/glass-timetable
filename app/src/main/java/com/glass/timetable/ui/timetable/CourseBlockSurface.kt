@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -211,36 +212,38 @@ private fun BoxScope.BlockContent(
                 maxLines = 1,
             )
         }
-        // 看课表第一眼要回答的是「在哪儿上课」，所以地点是主信息，课名是次信息。
-        // 旧版把教室挤成课名后面的 @L302 小字，窄格里最先被省略的恰恰是它 —— 本末倒置。
-        // 现在：地点单独一行、和课名同级字号；课名在下面一行，过长就省略课名，不动地点。
+        // 层级按大家看课表的习惯来：第一行课程名，地点、教师依次跟在下面。
+        // 三行**同一个字号**（都取 baseTitle，也就是「课程表外观 → 字号」的那一档），
+        // 差别只靠颜色深浅和字重，不靠把后两行缩成脚注 ——
+        // 旧版地点是课名后面的 @L302 小字、教师 8.5sp，窄格里最先被省略的恰恰是它们。
         val baseTitle = if (span <= 1) 10f * s else 11f * s
-        val lineH = if (span <= 1) 12f * s else 14f * s
+        // 行高按 1.16 倍收：三行同字号要挤进 58dp 的单节块，1.2 倍会顶出去一行
+        val lineH = baseTitle * 1.16f
         val compact = style.contentStyle == 0
         val hasRoom = style.showClassroom && course.classroom.isNotBlank()
         val teacherLine = style.showTeacher && course.teacher.isNotBlank() && style.contentStyle > 0
+        // 量宽度必须用**真正渲染的那套字体**：Mochi 的 Text 默认吃 LocalTextStyle，
+        // 之前这里只给了 fontSize/weight、没带字体，量出来的宽度比实际窄，
+        // 于是「量着放得下、画出来断成两行」（Chemistry → Chem / istry），
+        // 而真正该缩字号的场合又没缩。
+        val baseStyle = LocalTextStyle.current
 
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val availPx = constraints.maxWidth.toFloat()
-            if (compact || !hasRoom) {
-                // 精简模式（0）：课名 + 地点拼成一串，信息密度优先。
-                // 没填地点时标准 / 详细模式也走这里 —— 没有地点可突出，课名就是唯一主行。
-                val suffix = if (compact && hasRoom) {
+            if (compact) {
+                // 精简模式（0）：课名 + 地点拼成一串，信息密度优先
+                val suffix = if (hasRoom) {
                     if (style.removeAt) " ${course.classroom}" else "@${course.classroom}"
                 } else {
-                    null
+                    ""
                 }
-                val text = course.name + (suffix ?: "")
-                val lines = if (compact) {
-                    if (style.contentStyle == 2) 4 else if (span <= 1) 2 else 8
-                } else {
-                    if (span <= 1) 2 else 6
-                }
+                val text = course.name + suffix
+                val lines = if (style.contentStyle == 2) 4 else if (span <= 1) 2 else 8
                 // 窄格里最难看的是英文课名被拦腰拆开（Chem / istry）。量一下最长那个词要占多宽，
                 // 装不下就先把字号压一档，压到 62% 还装不下才允许断词。
                 // 中文逐字断行本来就是正常排版，所以只有拉丁词才触发缩放。
-                val shrink = remember(text, baseTitle, availPx) {
-                    fitScale(text, baseTitle, availPx, measurer)
+                val shrink = remember(text, baseTitle, availPx, baseStyle) {
+                    fitScale(text, baseTitle, availPx, measurer, baseStyle)
                 }
                 Text(
                     text,
@@ -253,55 +256,60 @@ private fun BoxScope.BlockContent(
                     overflow = TextOverflow.Ellipsis,
                 )
             } else {
-                // 注意：BoxWithConstraints 的 content 是 BoxScope，两行文字直接放进去会叠在一起，
+                // 注意：BoxWithConstraints 的 content 是 BoxScope，多行文字直接放进去会叠在一起，
                 // 这里必须自己套一层 Column。
                 Column(
                     horizontalAlignment = if (style.hCenter) Alignment.CenterHorizontally else Alignment.Start,
                 ) {
-                    // 地点：主行。只允许一行，放不下先缩字号（下限 0.72，再小就读不出楼号了），
-                    // 还放不下才省略 —— 地点的省略永远是最后一步。
-                    val roomShrink = remember(course.classroom, baseTitle, availPx) {
-                        shrinkToFit(course.classroom, baseTitle, availPx, measurer, minScale = 0.72f)
-                    }
-                    Text(
-                        course.classroom,
-                        color = textColor,
-                        fontSize = (baseTitle * roomShrink).sp,
-                        lineHeight = (lineH * roomShrink).sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = textAlign,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    // 课名：次行，比地点小一档但仍然是正文级字号，不是脚注。
-                    // 空间不够时它先让步（省略号在它身上），不抢地点的位置。
-                    val nameSize = baseTitle * 0.88f
-                    val nameShrink = remember(course.name, nameSize, availPx) {
-                        fitScale(course.name, nameSize, availPx, measurer)
+                    // 课程名：主行。单节块只给它一行（三行同字号时两行课名会把教师顶出块外），
+                    // 跨节的块空间够，可以断到 4 行。
+                    val shrink = remember(course.name, baseTitle, availPx, baseStyle) {
+                        fitScale(course.name, baseTitle, availPx, measurer, baseStyle)
                     }
                     Text(
                         course.name,
-                        color = textColor.copy(alpha = 0.90f),
-                        fontSize = (nameSize * nameShrink).sp,
-                        lineHeight = (lineH * 0.88f * nameShrink).sp,
-                        fontWeight = FontWeight.Medium,
+                        color = textColor,
+                        fontSize = (baseTitle * shrink).sp,
+                        lineHeight = (lineH * shrink).sp,
+                        fontWeight = FontWeight.SemiBold,
                         textAlign = textAlign,
-                        maxLines = if (span <= 1) 2 else 6,
+                        maxLines = if (span <= 1) 1 else 3,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    // 地点：同字号，一行。放不下先缩字号（下限 0.80）再省略
+                    if (hasRoom) {
+                        val roomShrink = remember(course.classroom, baseTitle, availPx, baseStyle) {
+                            shrinkToFit(course.classroom, baseTitle, availPx, measurer, baseStyle, minScale = 0.80f)
+                        }
+                        Text(
+                            course.classroom,
+                            color = textColor.copy(alpha = 0.92f),
+                            fontSize = (baseTitle * roomShrink).sp,
+                            lineHeight = (lineH * roomShrink).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = textAlign,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    // 教师：同字号，一行。一样先缩字号（下限 0.72）再省略 ——
+                    // 窄格里「Liuheng」直接截成「Liuh…」比小一号但完整更糟。
+                    if (teacherLine) {
+                        val teacherShrink = remember(course.teacher, baseTitle, availPx, baseStyle) {
+                            shrinkToFit(course.teacher, baseTitle, availPx, measurer, baseStyle, minScale = 0.72f)
+                        }
+                        Text(
+                            course.teacher,
+                            color = subColor,
+                            fontSize = (baseTitle * teacherShrink).sp,
+                            lineHeight = (lineH * teacherShrink).sp,
+                            textAlign = textAlign,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
-        }
-        if (teacherLine) {
-            Text(
-                course.teacher,
-                color = subColor,
-                fontSize = (8.5f * s).sp,
-                lineHeight = (10.5f * s).sp,
-                textAlign = textAlign,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
         if (style.contentStyle == 2 && span >= 3) {
             Text(
@@ -337,29 +345,18 @@ private fun shrinkToFit(
     fontSizeSp: Float,
     availPx: Float,
     measurer: TextMeasurer,
+    baseStyle: TextStyle,
     minScale: Float = 0.55f,
 ): Float {
     if (availPx <= 0f) return 1f
     val needed = measurer.measure(
         text = AnnotatedString(text),
-        style = TextStyle(fontSize = fontSizeSp.sp, fontWeight = FontWeight.Medium),
+        style = baseStyle.copy(fontSize = fontSizeSp.sp, fontWeight = FontWeight.Medium),
         maxLines = 1,
         softWrap = false,
     ).size.width
     if (needed <= 0) return 1f
     return (availPx * 0.96f / needed).coerceIn(minScale, 1f)
-}
-
-/** 这段文字在给定字号下能不能一行放得下（留 3% 余量，卡边界会被挤断）。 */
-private fun fitsOneLine(text: String, fontSizeSp: Float, availPx: Float, measurer: TextMeasurer): Boolean {
-    if (availPx <= 0f) return true
-    val needed = measurer.measure(
-        text = AnnotatedString(text),
-        style = TextStyle(fontSize = fontSizeSp.sp, fontWeight = FontWeight.SemiBold),
-        maxLines = 1,
-        softWrap = false,
-    ).size.width
-    return needed <= availPx * 0.97f
 }
 
 /**
@@ -378,6 +375,7 @@ private fun fitScale(
     fontSizeSp: Float,
     availPx: Float,
     measurer: TextMeasurer,
+    baseStyle: TextStyle,
 ): Float {
     if (availPx <= 0f) return 1f
     val longest = title
@@ -388,7 +386,7 @@ private fun fitScale(
     if (longest.length < 5 || longest.any { it.code >= 0x2E80 }) return 1f
     val needed = measurer.measure(
         text = AnnotatedString(longest),
-        style = TextStyle(fontSize = fontSizeSp.sp, fontWeight = FontWeight.SemiBold),
+        style = baseStyle.copy(fontSize = fontSizeSp.sp, fontWeight = FontWeight.SemiBold),
         maxLines = 1,
         softWrap = false,
     ).size.width
