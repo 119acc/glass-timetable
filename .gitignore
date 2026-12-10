@@ -14,6 +14,14 @@ keystore.properties
 .caches/
 captures/
 
+# 本地数据库（含个人课表数据，绝不入库）
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.sqlite
+databases/
+
 # OS
 .DS_Store
 Thumbs.db

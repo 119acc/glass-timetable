@@ -2,11 +2,31 @@
 
 个人安卓课程表 App：Jetpack Compose + **液态玻璃（Liquid Glass）UI**，iOS 26 风格动态特效，本地优先，无广告、无账号、无强制联网。
 
-在成熟开源模块基础上拼接而成，不重复造轮子：
+以 **MIT** 许可开源。在成熟开源模块基础上拼接而成，不重复造轮子 —— 每一项的来源和许可证都在 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) 里逐条列出：
 
-- **Mochi Compose 0.3.0**（`io.github.feice11:mochi-compose`）— 专为 iOS 26 风格打造的 Compose 设计系统：AGSL 液态玻璃、实时背景采样毛玻璃、弹簧动效、G2 圆角、超大标题导航。
-- 上游拼接的成熟模块：Kyant0/Capsule（G2 形状）、Kyant0/AndroidLiquidGlass（backdrop 捕获）、Cresto（overscroll 弹簧）。
-- **Room 2.8** 本地持久化、**Jetpack Glance 1.2** 桌面小组件、**kotlinx-serialization** JSON 备份。
+| 组件 | 许可证 | 用在哪 |
+|---|---|---|
+| [Mochi Compose 0.3.0](https://github.com/feice11/mochi-compose) | Apache-2.0 | iOS 26 风格 Compose 设计系统：AGSL 液态玻璃、实时背景采样毛玻璃、弹簧动效、G2 圆角、超大标题导航 |
+| Mochi Icons 0.3.0（内含 Ionicons 8.1.0） | Apache-2.0 / MIT | 图标集 |
+| Kyant0 Capsule · Backdrop · Shapes | Apache-2.0 | G2 形状、backdrop 捕获（由 Mochi 拼接） |
+| AndroidX Compose / Room 2.8 / Glance 1.2 | Apache-2.0 | UI、本地持久化、桌面小组件 |
+| kotlinx-serialization / collections-immutable | Apache-2.0 | JSON 备份、不可变集合 |
+| [拾光课程表](https://github.com/ShiGuangSchedule/shiguangschedule) | Apache-2.0 | **仅样式与数据格式参照**，Kotlin 独立实现，不依赖其产物 |
+| [拾光教务适配仓库](https://github.com/ShiGuangSchedule/shiguang_warehouse) | MIT | 不打包；运行期按需从上游拉取脚本执行 |
+
+> 没有 GPL / AGPL / 商业授权组件，没有 Apple 素材与字体。第三方归属的完整说明、许可证全文与免责条款见 **[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)**。
+
+## 版本号
+
+**公开版本和本地版本分开计数，两者不互相对应。**
+
+| | 用途 | 当前 |
+|---|---|---|
+| 公开版本 | GitHub Release / git tag，从 `v1.0.0` 起独立递增 | `v1.0.0` |
+| 本地开发版本 | `app/build.gradle.kts` 的 `versionName` / `versionCode`，记录这台机器上的迭代流水 | `1.9.9` / `21` |
+
+也就是说：`v1.1.0` 不代表 APK 里写的是 `1.1.0`；APK 内的版本号只用于本机覆盖安装时判断版本高低。Release 说明以 tag 为准。
+
 
 ## 功能
 
@@ -104,5 +124,11 @@ app/src/main/java/com/glass/timetable/
 - 全部数据本地存储；不建后端、不托管数据。
 - 教务导入在系统 WebView 内登录学校教务站点，账号密码只提交给学校，应用不读取、不保存、不上传。
 - 教务适配脚本来自 [ShiGuangSchedule/shiguang_warehouse](https://github.com/ShiGuangSchedule/shiguang_warehouse)（MIT），运行时可从 GitHub 拉取最新适配；无法直连时请自备网络环境。
-- 仓库只放代码；个人课表数据不提交到 Git（`databases/`、`*.db` 已忽略）。
-- 第三方库均为 Apache-2.0 / 兼容许可证。
+- 仓库只放代码；个人课表数据不提交到 Git（`*.db`、`*.db-wal`、`*.db-shm`、`databases/` 均已忽略）。
+- 运行期依赖全部为 Apache-2.0 或 MIT（JUnit 仅测试期使用，EPL-1.0），逐项列举见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+
+## 许可证
+
+本项目代码以 [MIT License](LICENSE) 发布，Copyright (c) 2026 119acc。
+
+随包分发的第三方组件各自保留其原许可证（Apache-2.0 / MIT / EPL-1.0），全文与归属见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。提交 PR 即表示同意以 MIT 授权你的贡献。
