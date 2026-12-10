@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -166,7 +167,7 @@ fun StatsScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenGrades
                                 ) {
                                     Box(
                                         Modifier
-                                            .size(9.dp)
+                                            .size(11.dp)
                                             .clip(CircleShape)
                                             .background(CourseColors.displayTint(part.course, style, isDark, mono = colors.primary)),
                                     )
@@ -308,10 +309,10 @@ private fun HeroCard(
                             if (up) "+$deltaVsLastWeek" else "$deltaVsLastWeek",
                             Modifier
                                 .clip(RoundedCornerShape(9.dp))
-                                .background(colors.primary.copy(alpha = 0.16f))
+                                .background(colors.primary.copy(alpha = 0.22f))
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
                             color = colors.primary,
-                            style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                            style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                         )
                     }
                 }
@@ -334,7 +335,7 @@ private fun MiniBars(counts: List<Int>, todayIndex: Int, modifier: Modifier = Mo
         counts.forEachIndexed { i, c ->
             val h = (c.toFloat() / max).coerceAtLeast(0.14f) * size.height
             drawRoundRect(
-                color = if (i == todayIndex) colors.primary else colors.primary.copy(alpha = 0.28f),
+                color = if (i == todayIndex) colors.primary else colors.primary.copy(alpha = 0.46f),
                 topLeft = Offset(slot * i + (slot - barW) / 2f, size.height - h),
                 size = Size(barW, h),
                 cornerRadius = CornerRadius(barW / 2f, barW / 2f),
@@ -343,36 +344,70 @@ private fun MiniBars(counts: List<Int>, todayIndex: Int, modifier: Modifier = Mo
     }
 }
 
-/** 周分布柱状图：今天高亮 + 柱顶数值 */
+/**
+ * 周分布柱状图：柱顶标数值、今天实色。
+ *
+ * 之前非今天的柱子只给了 0.42/0.22 的透明度，压在浅色卡上几乎看不见高度差，
+ * 得盯着看才分得清哪根高 —— 现在柱子加粗、透明度提到 0.62/0.42，并在每根柱子上方标出节数。
+ */
 @Composable
 private fun WeekdayBars(counts: List<Int>, todayIndex: Int) {
     val colors = MochiTheme.colorScheme
-    val lineColor = colors.onSurfaceVariant.copy(alpha = 0.10f)
-    val labelColor = colors.onSurfaceVariant
-    Canvas(Modifier.fillMaxWidth().height(132.dp)) {
-        val max = (counts.maxOrNull() ?: 0).coerceAtLeast(1)
-        val slot = size.width / 7f
-        val barW = slot * 0.34f
-        val top = 16f
-        val bottom = size.height - 4f
-        // 两条参考线足够读出量级，线和柱子都压得很淡，让今天的实色跳出来
-        for (i in 0..1) {
-            val y = top + (bottom - top) * i
-            drawLine(lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+    val lineColor = colors.onSurfaceVariant.copy(alpha = 0.12f)
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth()) {
+            counts.forEachIndexed { i, c ->
+                Text(
+                    if (c == 0) "·" else "$c",
+                    Modifier.weight(1f),
+                    color = if (i == todayIndex) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.85f),
+                    style = TextStyle(
+                        fontSize = 12.sp,
+                        fontWeight = if (i == todayIndex) FontWeight.Bold else FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                    ),
+                )
+            }
         }
-        counts.forEachIndexed { i, c ->
-            val h = if (c == 0) 3f else (c.toFloat() / max) * (bottom - top)
-            val x = slot * i + (slot - barW) / 2f
-            drawRoundRect(
-                brush = if (i == todayIndex) {
-                    Brush.verticalGradient(listOf(colors.primary, colors.primary.copy(alpha = 0.72f)), endY = bottom - h)
-                } else {
-                    Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.42f), colors.primary.copy(alpha = 0.22f)))
-                },
-                topLeft = Offset(x, bottom - h),
-                size = Size(barW, h),
-                cornerRadius = CornerRadius(barW / 2f, barW / 2f),
-            )
+        Spacer(Modifier.height(4.dp))
+        Canvas(Modifier.fillMaxWidth().height(120.dp)) {
+            val max = (counts.maxOrNull() ?: 0).coerceAtLeast(1)
+            val slot = size.width / 7f
+            val barW = slot * 0.42f
+            val top = 6f
+            val bottom = size.height - 2f
+            // 两条参考线足够读出量级
+            for (i in 0..1) {
+                val y = top + (bottom - top) * i
+                drawLine(lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+            }
+            counts.forEachIndexed { i, c ->
+                val x = slot * i + (slot - barW) / 2f
+                // 槽底：没课的那天也留一小截，看得出「这天是 0」而不是数据缺了
+                drawRoundRect(
+                    color = colors.onSurface.copy(alpha = 0.05f),
+                    topLeft = Offset(x, top),
+                    size = Size(barW, bottom - top),
+                    cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+                )
+                val h = if (c == 0) 4f else (c.toFloat() / max) * (bottom - top)
+                drawRoundRect(
+                    brush = if (i == todayIndex) {
+                        Brush.verticalGradient(
+                            listOf(colors.primary, colors.primary.copy(alpha = 0.82f)),
+                            endY = bottom - h,
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            listOf(colors.primary.copy(alpha = 0.62f), colors.primary.copy(alpha = 0.42f)),
+                            endY = bottom - h,
+                        )
+                    },
+                    topLeft = Offset(x, bottom - h),
+                    size = Size(barW, h),
+                    cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+                )
+            }
         }
     }
 }
@@ -392,9 +427,10 @@ private fun CompositionBar(parts: List<CompositionPart>, style: GridStyle, isDar
     Row(
         Modifier
             .fillMaxWidth()
-            .height(12.dp)
-            .clip(RoundedCornerShape(6.dp)),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+            // 12dp 太细了，颜色压在那一条里发灰；加高到 18dp、圆角跟着放大，色块才立得住
+            .height(18.dp)
+            .clip(RoundedCornerShape(9.dp)),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         parts.forEach { part ->
             Box(
@@ -425,16 +461,16 @@ private fun HomeworkBlock(done: Int, total: Int) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(colors.onSurface.copy(alpha = 0.08f)),
+                .height(10.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(colors.onSurface.copy(alpha = 0.14f)),
         ) {
             Box(
                 Modifier
                     .fillMaxWidth(ratio.coerceIn(0f, 1f))
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Brush.horizontalGradient(listOf(colors.primary, colors.primary.copy(alpha = 0.65f)))),
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(Brush.horizontalGradient(listOf(colors.primary, colors.primary.copy(alpha = 0.78f)))),
             )
         }
         if (total > 0) {

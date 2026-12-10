@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glass.timetable.viewmodel.TimetableViewModel
@@ -47,7 +48,11 @@ fun GlassTimetableTheme(
     }
 
     val seed = ThemePalette.colorAt(themeIndex)
-    val colors: MochiColorScheme = if (isDark) darkColorScheme(seed) else lightColorScheme(seed)
+    // 生成整套色调色板（HCT 换算）不便宜，而且 GlassTimetableTheme 会因为任意一个设置项
+    // 重新组合 —— 不 remember 的话，启动时主题色/深色/玻璃强度三个 flow 各到一次就要算三遍。
+    val colors: MochiColorScheme = remember(seed, isDark) {
+        if (isDark) darkColorScheme(seed) else lightColorScheme(seed)
+    }
     // 玻璃强度映射到着色膜透明度：关闭/低/中/高 → 0.10/0.20/0.30/0.40。
     // fallback 给玻璃一层稳定的磨砂底，即使背景光斑飘走也不会发白扁平。
     val tintAlpha = 0.10f + glassStrength * 0.10f

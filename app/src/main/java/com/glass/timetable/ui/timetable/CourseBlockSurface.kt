@@ -211,28 +211,67 @@ private fun BoxScope.BlockContent(
                 maxLines = 1,
             )
         }
-        val title = when {
-            style.contentStyle == 0 -> course.name
-            !style.showClassroom || course.classroom.isBlank() -> course.name
-            style.removeAt -> "${course.name} ${course.classroom}"
-            else -> "${course.name}@${course.classroom}"
+        // 教室后缀单独拿出来：窄格里「课名@教室」挤一行时，被拆的往往不是课名而是「@L30 / 2」，
+        // 比课名断行还难看。放不下一行就把它挪到下面一行。
+        val roomSuffix = when {
+            style.contentStyle == 0 || !style.showClassroom || course.classroom.isBlank() -> null
+            style.removeAt -> " ${course.classroom}"
+            else -> "@${course.classroom}"
         }
         val baseTitle = if (span <= 1) 10f * s else 11f * s
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            // 窄格里最难看的是英文课名被拦腰拆开（Chem / istry）。量一下最长那个词要占多宽，
-            // 装不下就先把字号压一档，压到 62% 还装不下才允许断词。
-            // 中文逐字断行本来就是正常排版，所以只有拉丁词才触发缩放。
-            val shrink = fitScale(title, baseTitle, constraints.maxWidth.toFloat(), measurer)
-            Text(
-                title,
-                color = textColor,
-                fontSize = (baseTitle * shrink).sp,
-                lineHeight = ((if (span <= 1) 12f * s else 14f * s) * shrink).sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = textAlign,
-                maxLines = if (style.contentStyle == 2) 4 else if (span <= 1) 2 else 8,
-                overflow = TextOverflow.Ellipsis,
-            )
+            val availPx = constraints.maxWidth.toFloat()
+            val titleLines = if (style.contentStyle == 2) 4 else if (span <= 1) 2 else 8
+            val lineH = (if (span <= 1) 12f * s else 14f * s)
+            val inline = course.name + (roomSuffix ?: "")
+            if (roomSuffix == null || fitsOneLine(inline, baseTitle, availPx, measurer)) {
+                // 窄格里最难看的是英文课名被拦腰拆开（Chem / istry）。量一下最长那个词要占多宽，
+                // 装不下就先把字号压一档，压到 62% 还装不下才允许断词。
+                // 中文逐字断行本来就是正常排版，所以只有拉丁词才触发缩放。
+                val shrink = fitScale(inline, baseTitle, availPx, measurer)
+                Text(
+                    inline,
+                    color = textColor,
+                    fontSize = (baseTitle * shrink).sp,
+                    lineHeight = (lineH * shrink).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = textAlign,
+                    maxLines = titleLines,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                val shrink = fitScale(course.name, baseTitle, availPx, measurer)
+                // 教室号短（@C102），缩到 62% 往往就够一行放下了 —— 与其截成「@C1…」，
+                // 不如让这一行小一号。字号已经比课名小，再小也还是读得出来。
+                val roomBase = baseTitle * 0.86f
+                val roomShrink = shrinkToFit(roomSuffix, roomBase, availPx, measurer)
+                // 注意：BoxWithConstraints 的 content 是 BoxScope，两个 Text 直接放进去会叠在一起，
+                // 这里必须自己套一层 Column。
+                Column(
+                    horizontalAlignment = if (style.hCenter) Alignment.CenterHorizontally else Alignment.Start,
+                ) {
+                    Text(
+                        course.name,
+                        color = textColor,
+                        fontSize = (baseTitle * shrink).sp,
+                        lineHeight = (lineH * shrink).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = textAlign,
+                        maxLines = (titleLines - 1).coerceAtLeast(1),
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        roomSuffix,
+                        color = subColor,
+                        fontSize = (roomBase * roomShrink).sp,
+                        lineHeight = (lineH * 0.86f * roomShrink).sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = textAlign,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
         if (style.contentStyle == 2 && style.showClassroom && course.classroom.isNotBlank()) {
             Text(
@@ -277,6 +316,41 @@ private fun BoxScope.BlockContent(
             fontWeight = FontWeight.Bold,
         )
     }
+}
+
+/**
+ * 让一段文字整段缩到一行放得下：0.5sp 一档往下试，最细到原字号的 55%。
+ *
+ * 和 [fitScale] 的区别是不挑「最长词」—— 教室号这种短串只要整体塞得进就行，
+ * 缩到 0.55 也比截成「@C1…」强。
+ */
+private fun shrinkToFit(text: String, fontSizeSp: Float, availPx: Float, measurer: TextMeasurer): Float {
+    if (availPx <= 0f) return 1f
+    val target = availPx * 0.97f
+    var size = fontSizeSp
+    while (size >= fontSizeSp * 0.55f) {
+        val needed = measurer.measure(
+            text = AnnotatedString(text),
+            style = TextStyle(fontSize = size.sp, fontWeight = FontWeight.Medium),
+            maxLines = 1,
+            softWrap = false,
+        ).size.width
+        if (needed <= target) return size / fontSizeSp
+        size -= 0.5f
+    }
+    return 0.55f
+}
+
+/** 这段文字在给定字号下能不能一行放得下（留 3% 余量，卡边界会被挤断）。 */
+private fun fitsOneLine(text: String, fontSizeSp: Float, availPx: Float, measurer: TextMeasurer): Boolean {
+    if (availPx <= 0f) return true
+    val needed = measurer.measure(
+        text = AnnotatedString(text),
+        style = TextStyle(fontSize = fontSizeSp.sp, fontWeight = FontWeight.SemiBold),
+        maxLines = 1,
+        softWrap = false,
+    ).size.width
+    return needed <= availPx * 0.97f
 }
 
 /**

@@ -2,6 +2,8 @@
     <style name="Theme.GlassTimetable" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowBackground">@android:color/white</item>
+        <!-- 启动窗口用主题背景色而不是死白：Compose 首帧画出来之前那一段直接和 App 底色对齐，
+             不会出现「白屏 → 内容」的跳变，深色模式也不会先闪一下白 -->
+        <item name="android:windowBackground">@color/window_background</item>
     </style>
 </resources>

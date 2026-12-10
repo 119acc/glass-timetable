@@ -1,6 +1,7 @@
 package com.glass.timetable.ui
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,15 +11,19 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glass.timetable.ui.components.AnimatedBackground
+import com.glass.timetable.ui.components.rememberBackgroundImage
+import com.glass.timetable.ui.components.rememberBackgroundPhase
 import com.glass.timetable.ui.grades.GradesScreen
 import com.glass.timetable.ui.imports.JiaowuImportScreen
 import com.glass.timetable.ui.stats.StatsScreen
 import com.glass.timetable.ui.tasks.TasksScreen
 import com.glass.timetable.ui.theme.GlassTimetableTheme
+import com.glass.timetable.ui.theme.LocalGlassStrength
 import com.glass.timetable.ui.theme.LocalGlassSuspended
 import com.glass.timetable.ui.theme.LocalWallpaperBackdrop
 import com.glass.timetable.ui.settings.AcademicSettingsScreen
@@ -53,6 +58,11 @@ fun GlassTimetableApp() {
             val nav = rememberMochiNavigator("home")
             val wallpaperImage by vm.settings.wallpaperImage.collectAsState()
             val bgSolid by vm.settings.bgSolid.collectAsState()
+            val glassStrength = LocalGlassStrength.current
+            // 壁纸解码与光斑相位提到这一层：转场时每一页都要在自己身上画一份**完全一样**的背景，
+            // 解码结果和相位不共享的话，两份背景对不上，转场结束会「跳」一下。
+            val bgImage = rememberBackgroundImage(wallpaperImage)
+            val bgPhase = rememberBackgroundPhase(animate = glassStrength <= 0f && !bgSolid)
             // 全应用唯一的 backdrop：只录制背景层。页面里的玻璃卡片/课程块/浮层
             // 都通过 LocalMochiBackdrop 采样它，玻璃里才有真正被折射的背景内容。
             // 只录背景而不录页面内容，是为了避免「课程块折射自己」的递归和整页重录。
@@ -61,7 +71,8 @@ fun GlassTimetableApp() {
                 // 背景只负责被看见 + 作为玻璃的采样源，不再被任何页面级 backdrop 重复录制。
                 AnimatedBackground(
                     Modifier.fillMaxSize().mochiBackdropSource(backdrop),
-                    imagePath = wallpaperImage,
+                    image = bgImage,
+                    phase = bgPhase,
                     solid = bgSolid,
                 )
                 // 导航器一进入转场就挂起玻璃：卡片改磨砂实底，避免采样坐标错位拖出糊影
@@ -87,19 +98,21 @@ fun GlassTimetableApp() {
                             // 默认 push 是 0.42s 的 Page 弹簧、open/close 是 300ms：
                             // 点一下设置要等近半秒才落位，用起来「慢吞吞」。
                             // 这里整体收到 200~220ms —— 位移短了，观感反而更跟手。
-                            push = MochiSprings.smooth(210, visibilityThreshold = 0.0005f),
-                            open = MochiSprings.smooth(220, visibilityThreshold = 0.0005f),
-                            close = MochiSprings.smooth(190, visibilityThreshold = 0.0005f),
-                            cancel = MochiSprings.smooth(200, visibilityThreshold = 0.0005f),
-                            openMove = MochiSprings.snappy(220, visibilityThreshold = 0.0005f),
-                            closeMove = MochiSprings.snappy(200, visibilityThreshold = 0.0005f),
+                            push = MochiSprings.smooth(210, visibilityThreshold = 0.004f),
+                            open = MochiSprings.smooth(220, visibilityThreshold = 0.004f),
+                            close = MochiSprings.smooth(190, visibilityThreshold = 0.004f),
+                            cancel = MochiSprings.smooth(200, visibilityThreshold = 0.004f),
+                            openMove = MochiSprings.snappy(220, visibilityThreshold = 0.004f),
+                            closeMove = MochiSprings.snappy(200, visibilityThreshold = 0.004f),
                             pushBackdrop = Color.Transparent,
                         ),
                     ) { route ->
-                        // 转场期间给整页铺一层不透明底色。
-                        // 页面的 scaffold 背景是 Transparent（为了让壁纸透出来），侧推时新页是半透明的，
-                        // 下面那页还画着 —— 两页内容叠在一起，就是「主页残留一瞬间」的来源。
-                        PageBackdrop(transitioning) {
+                        // 转场期间每页自己画一份同样的背景（而不是铺一层纯色）。
+                        // 页面 scaffold 背景是 Transparent（为了让壁纸透出来），侧推时新页是半透明的，
+                        // 下面那页还在画 —— 两页内容叠在一起，就是「主页残留一瞬间」的来源。
+                        // 以前这里铺纯色，代价是转场期间整块背景从渐变变成纯色，落位后再淡回去，
+                        // 看起来像「有东西盖上去又拿走」。画同一份背景就没有这个过渡。
+                        PageBackdrop(transitioning, bgImage, bgPhase, bgSolid) {
                             when (route) {
                                 "home" -> HomeTabs(
                                     vm,
@@ -178,26 +191,40 @@ private fun HomeTabs(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenG
 }
 
 /**
- * 转场期间的页面底色。
+ * 转场期间的页面底。
  *
  * 页面 scaffold 背景是透明的（壁纸要从底下透出来），于是侧推时新页是「半透明地盖上去」，
  * 下面那页还在画 —— 两页文字/卡片叠在一起，观感就是「主页残留了一下，和设置页重叠」。
- * 这里在转场期间铺一层不透明底色，落位后用 150ms 淡出（换回壁纸的光斑），
- * 既不重叠，也不会在落地瞬间「啪」地跳一下。
+ *
+ * 这里不铺纯色，而是**再画一份同样的背景**：和根层那份共用同一个壁纸位图与光斑相位，
+ * 逐像素一致，所以落位后淡出时看不出接缝，也不会出现「先纯色、再回到动态背景」的跳变。
+ * 同样的图叠同样的图，半透明混出来的还是同一张图，淡出过程本身就无感。
  */
 @Composable
-private fun PageBackdrop(transitioning: Boolean, content: @Composable () -> Unit) {
-    val bg = MochiTheme.colorScheme.background
+private fun PageBackdrop(
+    transitioning: Boolean,
+    image: ImageBitmap?,
+    phase: Float,
+    solid: Boolean,
+    content: @Composable () -> Unit,
+) {
+    // 进场要「立刻」铺上（等 140ms 淡入的话，前几帧新页还是半透明的），
+    // 退场才淡出 —— 落位后淡出时两份背景是完全一样的图，看不出接缝。
     val veil by animateFloatAsState(
         targetValue = if (transitioning) 1f else 0f,
-        animationSpec = tween(durationMillis = 150),
+        animationSpec = if (transitioning) snap() else tween(durationMillis = 140),
         label = "pageBackdrop",
     )
-    Box(
-        Modifier
-            .fillMaxSize()
-            .drawBehind { if (veil > 0f) drawRect(bg.copy(alpha = veil)) },
-    ) {
+    Box(Modifier.fillMaxSize()) {
+        // 落位后（veil→0）直接不组合，不占一分绘制成本
+        if (veil > 0.002f) {
+            AnimatedBackground(
+                Modifier.fillMaxSize().graphicsLayer { alpha = veil },
+                image = image,
+                phase = phase,
+                solid = solid,
+            )
+        }
         content()
     }
 }

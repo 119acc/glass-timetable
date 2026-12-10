@@ -37,7 +37,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -57,6 +59,7 @@ import com.glass.timetable.ui.theme.LocalGlassStrength
 import com.glass.timetable.ui.theme.LocalGlassSuspended
 import com.glass.timetable.ui.theme.LocalWallpaperBackdrop
 import kotlin.math.abs
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 周切换胶囊。
@@ -81,11 +84,13 @@ fun WeekSwitcher(
     onPrev: () -> Unit,
     onNext: () -> Unit,
     onToday: () -> Unit,
+    onLongPress: () -> Unit,
 ) {
     val colors = MochiTheme.colorScheme
     val suspended = LocalGlassSuspended.current
     val strength = LocalGlassStrength.current
     val pinned = LocalWallpaperBackdrop.current
+    val haptics = LocalHapticFeedback.current
 
     // 按在胶囊上（包括按在箭头上）时整体被「捏」一下
     var pressed by remember { mutableStateOf(false) }
@@ -122,7 +127,19 @@ fun WeekSwitcher(
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
                         pressed = true
-                        waitForUpOrCancellation()
+                        // 按住不放（超过系统的长按阈值）→ 弹快捷跳周面板；
+                        // 中途滑走/抬起都算取消，所以只在「真的等超时」时才触发。
+                        var cancelled = false
+                        val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            val change = waitForUpOrCancellation()
+                            if (change == null) cancelled = true
+                            change
+                        }
+                        if (up == null && !cancelled) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLongPress()
+                            waitForUpOrCancellation()
+                        }
                         pressed = false
                     }
                 },

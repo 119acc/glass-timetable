@@ -23,8 +23,8 @@ android {
         applicationId = "com.glass.timetable"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "1.9.3"
+        versionCode = 16
+        versionName = "1.9.4"
     }
 
     signingConfigs {

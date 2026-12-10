@@ -17,6 +17,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         mochiEnableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // 首帧画完就报一次 fully drawn：系统/studio 的启动耗时统计才拿得到「内容可见」的时间点，
+        // 否则只能算到窗口出现，看起来总是比实际慢。
+        window.decorView.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                window.decorView.viewTreeObserver.removeOnPreDrawListener(this)
+                reportFullyDrawn()
+                return true
+            }
+        })
         setContent {
             val notifPermissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission()

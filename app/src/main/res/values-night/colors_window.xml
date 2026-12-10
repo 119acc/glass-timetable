@@ -1,0 +1,5 @@
+<resources>
+    <!-- 深色下的启动窗口底色：和 MochiTheme 的深色背景（surfaceContainerLowest）接近，
+         免得深色模式启动时先闪一下白 -->
+    <color name="window_background">#101014</color>
+</resources>

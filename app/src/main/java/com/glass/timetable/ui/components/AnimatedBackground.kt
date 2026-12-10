@@ -34,9 +34,7 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import com.glass.timetable.ui.theme.LocalGlassStrength
 import ui.feice.mochi.theme.MochiTheme
-
 /**
  * 全屏背景：**整个应用只有这一处画背景**。
  *
@@ -44,62 +42,34 @@ import ui.feice.mochi.theme.MochiTheme
  * - 没选图：由**主题色**生成的两团柔光 + 一团高对比亮斑，换主题色整块背景跟着换。
  * - 选了图：center-crop 铺满，再压一层按明暗自动算的遮罩，保证前景文字可读。
  *
- * 光斑只在「没有玻璃」时缓慢漂移：这层是玻璃的 backdrop 采样源，它一动就要重录整窗。
+ * 光斑的相位由调用方用 [rememberBackgroundPhase] 提出来共享：
+ * 页面转场时每一页都要在自己身上画一份同样的背景（否则新页是半透明地盖上去，两页内容叠在一起），
+ * 两份背景必须逐像素一致，否则转场结束会「跳」一下。
  */
 @Composable
 fun AnimatedBackground(
     modifier: Modifier = Modifier,
-    imagePath: String? = null,
+    image: ImageBitmap? = null,
+    phase: Float = 0.5f,
     solid: Boolean = false,
 ) {
     val colors = MochiTheme.colorScheme
-    val lifecycle = LocalLifecycleOwner.current
-
-    val image by produceState<ImageBitmap?>(initialValue = null, imagePath) {
-        value = if (imagePath.isNullOrBlank()) {
-            null
-        } else {
-            withContext(Dispatchers.IO) { loadSampled(imagePath)?.asImageBitmap() }
-        }
-    }
-
     val base = colors.background
     val primary = colors.primary
     val secondary = colors.tertiary
 
-    // 只有「没有玻璃」时才让背景漂移。
-    // 开着玻璃还让它动，等于每秒十几次全窗截图 —— 切页卡顿、转场时卡片上一片糊都是这么来的。
-    val animate = LocalGlassStrength.current <= 0 && !solid
-    var t by remember { mutableFloatStateOf(0.5f) }
-    LaunchedEffect(lifecycle, image, animate) {
-        if (image != null || !animate) {
-            t = 0.5f
-            return@LaunchedEffect
-        }
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (isActive) {
-                val phase = (SystemClock.uptimeMillis() % 22_000L) / 22_000f
-                t = if (phase < 0.5f) phase * 2f else (1f - phase) * 2f
-                // 200ms 一帧（约 5fps）。22 秒才漂一个来回的极慢变化，5fps 肉眼无感，
-                // 但整窗重录的次数直接降到原来的三分之一。
-                delay(200L)
-            }
-        }
-    }
-
     Canvas(modifier.fillMaxSize()) {
         drawRect(color = base)
 
-        val picture = image
-        if (picture != null) {
+        if (image != null) {
             // center-crop：取覆盖全屏的最短缩放，多余部分居中裁掉
-            val scale = max(size.width / picture.width, size.height / picture.height)
-            val w = (picture.width * scale).roundToInt()
-            val h = (picture.height * scale).roundToInt()
+            val scale = max(size.width / image.width, size.height / image.height)
+            val w = (image.width * scale).roundToInt()
+            val h = (image.height * scale).roundToInt()
             drawImage(
-                image = picture,
+                image = image,
                 srcOffset = IntOffset.Zero,
-                srcSize = IntSize(picture.width, picture.height),
+                srcSize = IntSize(image.width, image.height),
                 dstOffset = IntOffset(
                     ((size.width - w) / 2f).roundToInt(),
                     ((size.height - h) / 2f).roundToInt(),
@@ -152,6 +122,7 @@ fun AnimatedBackground(
                 center = center,
             )
         }
+        val t = phase
         val turn = t * 6.28f
         val breath = 1f + sin(turn) * 0.05f
         glow(
@@ -171,6 +142,48 @@ fun AnimatedBackground(
         )
     }
 }
+
+/**
+ * 光斑相位。0 → 1 → 0 来回，22 秒一个来回。
+ *
+ * 只有「没有玻璃」时才动：这层是玻璃的 backdrop 采样源，它一动就要重录整窗 ——
+ * 开着玻璃还让它动，等于每秒十几次全窗截图，切页卡顿、转场时卡片上一片糊都是这么来的。
+ */
+@Composable
+fun rememberBackgroundPhase(animate: Boolean): Float {
+    val lifecycle = LocalLifecycleOwner.current
+    var t by remember { mutableFloatStateOf(0.5f) }
+    LaunchedEffect(lifecycle, animate) {
+        if (!animate) {
+            t = 0.5f
+            return@LaunchedEffect
+        }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (isActive) {
+                val phase = (SystemClock.uptimeMillis() % 22_000L) / 22_000f
+                t = if (phase < 0.5f) phase * 2f else (1f - phase) * 2f
+                // 200ms 一帧（约 5fps）。22 秒才漂一个来回的极慢变化，5fps 肉眼无感，
+                // 但整窗重录的次数直接降到原来的三分之一。
+                delay(200L)
+            }
+        }
+    }
+    return t
+}
+
+/** 壁纸解码：按 2048px 长边降采样，避免 4000px 原图占几十 MB 位图内存。 */
+@Composable
+fun rememberBackgroundImage(path: String?): ImageBitmap? {
+    val image by produceState<ImageBitmap?>(initialValue = null, path) {
+        value = if (path.isNullOrBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) { loadSampled(path)?.asImageBitmap() }
+        }
+    }
+    return image
+}
+
 
 /** 按 2048px 长边降采样解码，避免 4000px 原图占几十 MB 位图内存。 */
 private fun loadSampled(path: String): Bitmap? = runCatching {

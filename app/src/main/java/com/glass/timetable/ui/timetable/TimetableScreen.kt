@@ -91,188 +91,208 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
     var editorVisible by remember { mutableStateOf(false) }
     var rescheduleCourse by remember { mutableStateOf<Course?>(null) }
     var rescheduleVisible by remember { mutableStateOf(false) }
+    // 长按周胶囊 → 快捷跳周面板
+    var quickPick by remember { mutableStateOf(false) }
 
-    MochiLazyCompactTitleScaffold(
-        background = Color.Transparent,
-        // 紧凑标题栏：原来的一整块大标题（约 90dp）把课表往下压了快一格，
-        // 而「这是课表」这件事标签栏第一项已经写着了，标题只保留一行 inline 小字 + 两个操作。
-        title = "课表",
-        contentSpacing = 8.dp,
-        actions = {
-            MochiIconButton(
-                enabled = semester != null && courses.isNotEmpty(),
-                onClick = { scope.launch { shareTimetableImage(context, timetableLayer) } },
-            ) {
-                MochiIonicon("share", tint = MochiTheme.colorScheme.onSurface)
-            }
-            MochiIconButton(onClick = onOpenSettings) {
-                MochiIonicon("settings", tint = MochiTheme.colorScheme.onSurface)
-            }
-        },
-    ) {
-        item {
-            WeekSwitcher(
-                shownWeek = shownWeek,
-                currentWeek = currentWeek,
-                totalWeeks = totalWeeks,
-                offsetFraction = { pagerState.currentPageOffsetFraction },
-                onPrev = {
-                    scope.launch { pagerState.animateScrollToPage((shownWeek - 2).coerceAtLeast(0), animationSpec = WeekScrollSpec) }
-                },
-                onNext = {
-                    scope.launch {
-                        pagerState.animateScrollToPage(
-                            shownWeek.coerceAtMost(totalWeeks - 1),
-                            animationSpec = WeekScrollSpec,
-                        )
-                    }
-                },
-                onToday = {
-                    scope.launch {
-                        pagerState.animateScrollToPage((currentWeek - 1).coerceAtLeast(0), animationSpec = WeekScrollSpec)
-                    }
-                },
-            )
-        }
-
-        if (semester == null) {
-            item { EmptyState("还没有学期，去设置里导入或新建吧") }
-        } else {
-            item {
-                Box(
-                    Modifier.fillMaxWidth().drawWithContent {
-                        timetableLayer.record { this@drawWithContent.drawContent() }
-                        drawLayer(timetableLayer)
-                    }
+    Box(Modifier.fillMaxSize()) {
+        MochiLazyCompactTitleScaffold(
+            background = Color.Transparent,
+            // 紧凑标题栏：原来的一整块大标题（约 90dp）把课表往下压了快一格，
+            // 而「这是课表」这件事标签栏第一项已经写着了，标题只保留一行 inline 小字 + 两个操作。
+            title = "课表",
+            contentSpacing = 8.dp,
+            actions = {
+                MochiIconButton(
+                    enabled = semester != null && courses.isNotEmpty(),
+                    onClick = { scope.launch { shareTimetableImage(context, timetableLayer) } },
                 ) {
-                    WeekPager(
-                        courses = courses,
-                        periods = periods,
-                        pagerState = pagerState,
-                        semesterStart = start,
-                        cancellations = cancellations,
-                        reschedules = reschedules,
-                        style = style,
-                        isDark = MochiTheme.colorScheme.isDark,
-                        onCourseMoved = { course, wd, from, to, adjusted ->
-                            val moved = course.copy(weekday = wd, startPeriod = from, endPeriod = to)
-                            val conflicts = CourseConflicts.find(moved, courses, totalWeeks)
-                            if (conflicts.isNotEmpty()) {
-                                Toast.makeText(
-                                    context,
-                                    "已移动，但与「${conflicts.first().name}」时段重叠",
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                            if (adjusted) {
-                                vm.setReschedule(course, shownWeek, wd, from, to, course.classroom)
-                            } else {
-                                vm.upsertCourse(moved)
-                            }
-                        },
-                        onCellClick = { wd, p ->
-                            editing = Course(
-                                semesterId = semId,
-                                name = "",
-                                weekday = wd,
-                                startPeriod = p,
-                                endPeriod = p,
-                                weekStart = 1,
-                                weekEnd = totalWeeks,
-                            )
-                            editorVisible = true
-                        },
-                        onCourseClick = { clicked ->
-                            val base = courses.firstOrNull { it.id == clicked.id } ?: clicked
-                            if (reschedules.any { it.courseId == base.id && it.week == shownWeek }) {
-                                rescheduleCourse = base
-                                rescheduleVisible = true
-                            } else {
-                                editing = base
-                                editorVisible = true
-                            }
-                        },
-                    )
-                    // 整学期还没有任何课程时，在网格中央给一条轻量引导（不拦截点击，点空格仍可添加）。
-                    if (courses.isEmpty()) {
-                        MochiGlassSurface(
-                            modifier = Modifier.align(Alignment.Center).width(248.dp).height(86.dp),
-                            cornerRadius = 20.dp,
-                            material = MochiGlass(
-                                tint = MochiTheme.colorScheme.primary.copy(alpha = 0.10f),
-                                adaptive = false,
-                                fallback = MochiTheme.colorScheme.surface.copy(alpha = 0.86f),
-                            ),
-                        ) {
-                            Column(
-                                Modifier.fillMaxSize().padding(horizontal = 18.dp),
-                                verticalArrangement = Arrangement.Center,
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Text(
-                                    "还没有课程",
-                                    color = MochiTheme.colorScheme.onSurface,
-                                    style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                                )
-                                Text(
-                                    "点击空白格添加，或到设置里导入",
-                                    color = MochiTheme.colorScheme.onSurfaceVariant,
-                                    style = TextStyle(fontSize = 12.sp),
-                                )
-                            }
-                        }
-                    }
+                    MochiIonicon("share", tint = MochiTheme.colorScheme.onSurface)
                 }
-            }
-            val canceledNames = cancellations
-                .filter { it.week == shownWeek }
-                .mapNotNull { c -> courses.firstOrNull { it.id == c.courseId }?.name }
-            if (canceledNames.isNotEmpty()) {
-                item {
-                    Column(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            "第 $shownWeek 周停课：${canceledNames.joinToString("、")}",
-                            color = MochiTheme.colorScheme.onSurfaceVariant,
-                        )
-                        MochiButton(onClick = { vm.restoreWeek(shownWeek) }) {
-                            Text("恢复本周停课")
-                        }
-                    }
+                MochiIconButton(onClick = onOpenSettings) {
+                    MochiIonicon("settings", tint = MochiTheme.colorScheme.onSurface)
                 }
-            }
-            val adjustedForWeek = reschedules.filter { it.week == shownWeek }
-            if (adjustedForWeek.isNotEmpty()) {
-                item {
-                    Column(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        adjustedForWeek.forEach { r ->
-                            val name = courses.firstOrNull { it.id == r.courseId }?.name
-                            if (name != null) {
-                                Text(
-                                    "本周调课：$name → ${WeekUtils.dayName(r.weekday)} 第 ${r.startPeriod}-${r.endPeriod} 节" +
-                                        if (r.classroom.isNotBlank()) " · ${r.classroom}" else "",
-                                    color = MochiTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            },
+        ) {
             item {
-                Text(
-                    "点击空白格添加，点击卡片编辑，长按卡片可拖动 / 上下拉伸调整时间 · 共 ${courses.size} 条排课",
-                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                WeekSwitcher(
+                    shownWeek = shownWeek,
+                    currentWeek = currentWeek,
+                    totalWeeks = totalWeeks,
+                    offsetFraction = { pagerState.currentPageOffsetFraction },
+                    onPrev = {
+                        scope.launch { pagerState.animateScrollToPage((shownWeek - 2).coerceAtLeast(0), animationSpec = WeekScrollSpec) }
+                    },
+                    onNext = {
+                        scope.launch {
+                            pagerState.animateScrollToPage(
+                                shownWeek.coerceAtMost(totalWeeks - 1),
+                                animationSpec = WeekScrollSpec,
+                            )
+                        }
+                    },
+                    onToday = {
+                        scope.launch {
+                            pagerState.animateScrollToPage((currentWeek - 1).coerceAtLeast(0), animationSpec = WeekScrollSpec)
+                        }
+                    },
+                    onLongPress = { quickPick = true },
                 )
             }
+
+            if (semester == null) {
+                item { EmptyState("还没有学期，去设置里导入或新建吧") }
+            } else {
+                item {
+                    Box(
+                        Modifier.fillMaxWidth().drawWithContent {
+                            timetableLayer.record { this@drawWithContent.drawContent() }
+                            drawLayer(timetableLayer)
+                        }
+                    ) {
+                        WeekPager(
+                            courses = courses,
+                            periods = periods,
+                            pagerState = pagerState,
+                            semesterStart = start,
+                            cancellations = cancellations,
+                            reschedules = reschedules,
+                            style = style,
+                            isDark = MochiTheme.colorScheme.isDark,
+                            onCourseMoved = { course, wd, from, to, adjusted ->
+                                val moved = course.copy(weekday = wd, startPeriod = from, endPeriod = to)
+                                val conflicts = CourseConflicts.find(moved, courses, totalWeeks)
+                                if (conflicts.isNotEmpty()) {
+                                    Toast.makeText(
+                                        context,
+                                        "已移动，但与「${conflicts.first().name}」时段重叠",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                                if (adjusted) {
+                                    vm.setReschedule(course, shownWeek, wd, from, to, course.classroom)
+                                } else {
+                                    vm.upsertCourse(moved)
+                                }
+                            },
+                            onCellClick = { wd, p ->
+                                editing = Course(
+                                    semesterId = semId,
+                                    name = "",
+                                    weekday = wd,
+                                    startPeriod = p,
+                                    endPeriod = p,
+                                    weekStart = 1,
+                                    weekEnd = totalWeeks,
+                                )
+                                editorVisible = true
+                            },
+                            onCourseClick = { clicked ->
+                                val base = courses.firstOrNull { it.id == clicked.id } ?: clicked
+                                if (reschedules.any { it.courseId == base.id && it.week == shownWeek }) {
+                                    rescheduleCourse = base
+                                    rescheduleVisible = true
+                                } else {
+                                    editing = base
+                                    editorVisible = true
+                                }
+                            },
+                        )
+                        // 整学期还没有任何课程时，在网格中央给一条轻量引导（不拦截点击，点空格仍可添加）。
+                        if (courses.isEmpty()) {
+                            MochiGlassSurface(
+                                modifier = Modifier.align(Alignment.Center).width(248.dp).height(86.dp),
+                                cornerRadius = 20.dp,
+                                material = MochiGlass(
+                                    tint = MochiTheme.colorScheme.primary.copy(alpha = 0.10f),
+                                    adaptive = false,
+                                    fallback = MochiTheme.colorScheme.surface.copy(alpha = 0.86f),
+                                ),
+                            ) {
+                                Column(
+                                    Modifier.fillMaxSize().padding(horizontal = 18.dp),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(
+                                        "还没有课程",
+                                        color = MochiTheme.colorScheme.onSurface,
+                                        style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                                    )
+                                    Text(
+                                        "点击空白格添加，或到设置里导入",
+                                        color = MochiTheme.colorScheme.onSurfaceVariant,
+                                        style = TextStyle(fontSize = 12.sp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                val canceledNames = cancellations
+                    .filter { it.week == shownWeek }
+                    .mapNotNull { c -> courses.firstOrNull { it.id == c.courseId }?.name }
+                if (canceledNames.isNotEmpty()) {
+                    item {
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                "第 $shownWeek 周停课：${canceledNames.joinToString("、")}",
+                                color = MochiTheme.colorScheme.onSurfaceVariant,
+                            )
+                            MochiButton(onClick = { vm.restoreWeek(shownWeek) }) {
+                                Text("恢复本周停课")
+                            }
+                        }
+                    }
+                }
+                val adjustedForWeek = reschedules.filter { it.week == shownWeek }
+                if (adjustedForWeek.isNotEmpty()) {
+                    item {
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            adjustedForWeek.forEach { r ->
+                                val name = courses.firstOrNull { it.id == r.courseId }?.name
+                                if (name != null) {
+                                    Text(
+                                        "本周调课：$name → ${WeekUtils.dayName(r.weekday)} 第 ${r.startPeriod}-${r.endPeriod} 节" +
+                                            if (r.classroom.isNotBlank()) " · ${r.classroom}" else "",
+                                        color = MochiTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                item {
+                    Text(
+                        "点击空白格添加，点击卡片编辑，长按卡片可拖动 / 上下拉伸调整时间 · 共 ${courses.size} 条排课",
+                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        color = MochiTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            // 为悬浮标签栏 + 手势条留出底部空间，避免最后一行内容被遮挡。
+            item { Spacer(Modifier.height(104.dp)) }
         }
-        // 为悬浮标签栏 + 手势条留出底部空间，避免最后一行内容被遮挡。
-        item { Spacer(Modifier.height(104.dp)) }
+
+        WeekQuickPicker(
+            visible = quickPick,
+            shownWeek = shownWeek,
+            currentWeek = currentWeek,
+            totalWeeks = totalWeeks,
+            onPick = { w ->
+                quickPick = false
+                scope.launch {
+                    // 跨十几周用 scrollToPage 直接落位：连续翻页动画要点好几秒，比手点还慢
+                    pagerState.scrollToPage((w - 1).coerceIn(0, totalWeeks.coerceAtLeast(1) - 1))
+                }
+            },
+            onDismiss = { quickPick = false },
+        )
     }
 
     CourseEditorDialog(
