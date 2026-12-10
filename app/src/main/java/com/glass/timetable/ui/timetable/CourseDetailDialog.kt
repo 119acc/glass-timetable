@@ -1,21 +1,15 @@
 package com.glass.timetable.ui.timetable
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,8 +33,8 @@ import ui.feice.mochi.theme.MochiTheme
  *
  * 点课程块的第一个动作是「我想看清楚这节课」，而不是「我要改它」——
  * 直接弹编辑表单会把「改课」当成默认意图，也容易误触改坏排课。所以先给一张只读的详情卡：
- * 地点摆最上面（看课表就是为了知道去哪上课），下面是课名、时间、教师、周次、备注；
- * 真要改再点「编辑」，本周要调课 / 停课也有单独的入口。
+ * 第一行课程名（和课表块里的层级一致），紧跟一行地点（定位图标 + 加粗），
+ * 下面是时间、教师、周次、备注；真要改再点「编辑」，本周要调课 / 停课也有单独的入口。
  */
 @Composable
 fun CourseDetailDialog(
@@ -71,34 +65,26 @@ fun CourseDetailDialog(
         ),
     ) {
         MochiDialogScrollContent(Modifier.heightIn(max = 420.dp)) {
-            // —— 地点：主信息 ——
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(colors.primary.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    MochiIonicon("location", tint = colors.primary)
-                }
-                Column(Modifier.padding(start = 10.dp)) {
-                    if (hasRoom) {
-                        Text(
-                            classroomText.orEmpty(),
-                            color = colors.onSurface,
-                            style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+            // —— 课程名：标题（第一行永远是它，和课表块里的层级一致）——
+            Text(
+                course.name,
+                color = colors.onSurface,
+                style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            // —— 地点：紧跟其后的第二信息，但依然要一眼看到 ——
+            // 用定位图标 + 加粗、正常正文字号，而不是缩成灰色小字：
+            // 查课表的第一目的就是知道去哪上课，这里点开更是为了确认地点。
+            if (hasRoom) {
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MochiIonicon("location", tint = colors.primary, size = 15.dp)
                     Text(
-                        course.name,
-                        color = if (hasRoom) colors.onSurfaceVariant else colors.onSurface,
-                        style = TextStyle(
-                            fontSize = if (hasRoom) 14.sp else 19.sp,
-                            fontWeight = if (hasRoom) FontWeight.Medium else FontWeight.Bold,
-                        ),
+                        classroomText.orEmpty(),
+                        Modifier.padding(start = 5.dp),
+                        color = colors.onSurface,
+                        style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
