@@ -17,6 +17,16 @@
 - 上课与作业提醒、桌面小组件
 - 设置里手动「检查更新」，不后台联网
 
+## 开源模块
+
+- [Mochi Compose](https://github.com/feice11/mochi-compose) 0.3.0 · Mochi Icons 0.3.0 — Apache-2.0（图标集为 Ionicons 8.1.0，MIT）
+- [Capsule](https://github.com/Kyant0/Capsule) · [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) · Shapes — Apache-2.0（由 Mochi 拼接）
+- AndroidX Compose / Room / Glance / Lifecycle · kotlinx-serialization — Apache-2.0
+- [拾光课程表](https://github.com/ShiGuangSchedule/shiguangschedule) — Apache-2.0，仅样式与数据格式参照，本项目为 Kotlin 独立实现
+- [拾光教务适配仓库](https://github.com/ShiGuangSchedule/shiguang_warehouse) — MIT，不打包，运行期按需拉取脚本
+
+完整清单、许可证全文与商标说明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。与 Apple、拾光课程表均无隶属关系，未使用 Apple 素材与字体。
+
 ## 技术栈
 
 Kotlin 2.3 · Jetpack Compose（BOM 2025.04）+ [Mochi Compose](https://github.com/feice11/mochi-compose) 0.3.0 · Room 2.8 · Glance 1.2 · kotlinx-serialization
@@ -35,18 +45,18 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 打公开版本包（版本号用参数覆盖，见下）：
 
 ```bash
-./gradlew :app:assembleRelease -PversionNameOverride=1.0.0 -PversionCodeOverride=23
+./gradlew :app:assembleRelease -PversionNameOverride=1.0.0 -PversionCodeOverride=24
 ```
 
 ## 版本号
 
-公开版本（tag / Release）和本地开发流水号分开计数，互不干扰：当前公开版 `v1.0.0`，源码默认 `1.10.0 / 23`。
+公开版本（tag / Release）和本地开发流水号分开计数，互不干扰：当前公开版 `v1.0.0`，源码默认 `1.10.1 / 24`。
 
 ## 隐私
 
 - 数据全部存本机，不建后端、不托管、不上报。
 - 只有两处联网：教务导入（WebView 里登录学校站点）、手动检查更新。
-- 第三方组件均为 Apache-2.0 / MIT，逐项见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。与 Apple、拾光课程表均无隶属关系，未使用 Apple 素材。
+- 卸载即彻底清除，不留任何服务器端数据。
 
 ## 许可证
 

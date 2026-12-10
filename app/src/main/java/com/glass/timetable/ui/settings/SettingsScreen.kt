@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -105,6 +106,7 @@ private fun SettingsScreen(
     var pendingShiguang by remember { mutableStateOf<ShiguangFile?>(null) }
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     var checkingUpdate by remember { mutableStateOf(false) }
+    var showLicenses by remember { mutableStateOf(false) }
 
     fun saveTo(uri: android.net.Uri, content: suspend () -> String) {
         scope.launch {
@@ -355,10 +357,10 @@ private fun SettingsScreen(
                     MochiListRow("UI 组件", value = "Mochi Compose (iOS 26 风格)", subtitle = "液态玻璃 · 弹簧动效 · G2 圆角")
                     MochiListRow("数据存储", value = "Room (本地 SQLite)")
                     MochiListRow(
-                        "开源许可",
-                        subtitle = "Apache License 2.0",
+                        "开源说明",
+                        subtitle = "本项目 MIT · 第三方 Apache-2.0 / MIT",
                         chevron = true,
-                        onClick = { openUrl(context, "https://github.com/feice11/mochi-compose") },
+                        onClick = { showLicenses = true },
                     )
                 }
             }
@@ -471,6 +473,32 @@ private fun SettingsScreen(
                         color = MochiTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+        }
+    }
+
+    if (showLicenses) {
+        val actions = persistentListOf(
+            MochiDialogAction("关闭", MochiDialogActionRole.Cancel) { showLicenses = false },
+            MochiDialogAction("完整说明", MochiDialogActionRole.Primary) {
+                showLicenses = false
+                openUrl(context, "https://github.com/119acc/glass-timetable/blob/main/THIRD-PARTY-NOTICES.md")
+            },
+        )
+        ui.feice.mochi.basic.MochiDialog(true, { showLicenses = false }, "开源说明", actions) {
+            LicenseLine("本应用", "MIT")
+            LicenseLine("Mochi Compose / Icons", "Apache-2.0")
+            LicenseLine("Capsule · Backdrop · Shapes", "Apache-2.0")
+            LicenseLine("AndroidX Compose / Room / Glance", "Apache-2.0")
+            LicenseLine("kotlinx-serialization", "Apache-2.0")
+            LicenseLine("Ionicons 8.1.0", "MIT")
+            LicenseLine("拾光课程表", "Apache-2.0 参照")
+            LicenseLine("拾光教务适配脚本", "MIT 运行期拉取")
+            Text(
+                "与 Apple Inc.、拾光课程表均无隶属关系，未使用 Apple 素材与字体。",
+                Modifier.padding(top = 10.dp),
+                color = MochiTheme.colorScheme.onSurfaceVariant,
+                style = TextStyle(fontSize = 12.sp),
+            )
         }
     }
 
@@ -605,3 +633,19 @@ private fun openUrl(context: Context, url: String) {
     }
 }
 
+@Composable
+private fun LicenseLine(name: String, license: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Text(
+            name,
+            Modifier.weight(1f),
+            color = MochiTheme.colorScheme.onSurface,
+            style = TextStyle(fontSize = 13.sp),
+        )
+        Text(
+            license,
+            color = MochiTheme.colorScheme.onSurfaceVariant,
+            style = TextStyle(fontSize = 13.sp),
+        )
+    }
+}
