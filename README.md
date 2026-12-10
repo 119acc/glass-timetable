@@ -2,6 +2,8 @@
 
 个人安卓课程表 App：Jetpack Compose + **液态玻璃（Liquid Glass）UI**，iOS 26 风格动态特效，本地优先，无广告、无账号、无强制联网。
 
+**下载**：[最新 Release APK](https://github.com/119acc/glass-timetable/releases/latest)（Android 8.0+，侧载安装） · **许可**：[MIT](LICENSE) · **第三方归属**：[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
+
 以 **MIT** 许可开源。在成熟开源模块基础上拼接而成，不重复造轮子 —— 每一项的来源和许可证都在 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) 里逐条列出：
 
 | 组件 | 许可证 | 用在哪 |
@@ -18,14 +20,21 @@
 
 ## 版本号
 
-**公开版本和本地版本分开计数，两者不互相对应。**
+**公开发布版本和本地开发流水号分开计数，两者不互相对应。**
 
 | | 用途 | 当前 |
 |---|---|---|
-| 公开版本 | GitHub Release / git tag，从 `v1.0.0` 起独立递增 | `v1.0.0` |
-| 本地开发版本 | `app/build.gradle.kts` 的 `versionName` / `versionCode`，记录这台机器上的迭代流水 | `1.9.9` / `21` |
+| 公开版本 | GitHub Release / git tag，从 `v1.0.0` 起独立递增；打出来的 APK 里也写这个号 | `v1.0.0` |
+| 本地开发流水号 | `app/build.gradle.kts` 里的默认 `versionName` / `versionCode`，记录这台机器上的迭代 | `1.9.9` / `21` |
 
-也就是说：`v1.1.0` 不代表 APK 里写的是 `1.1.0`；APK 内的版本号只用于本机覆盖安装时判断版本高低。Release 说明以 tag 为准。
+打公开版本包时用参数覆盖（仓库里的默认值保持不变）：
+
+```bash
+# versionCode 保持单调递增，保证能覆盖安装上一版
+./gradlew :app:assembleRelease -PversionNameOverride=1.0.0 -PversionCodeOverride=22
+```
+
+所以：`v1.1.0` 的 APK 里就写 `1.1.0`，而源码默认版本号继续按本地节奏走，两者互不干扰。
 
 
 ## 功能
