@@ -27,6 +27,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import ui.feice.mochi.theme.MochiTheme
 
@@ -47,6 +48,7 @@ fun StyleSliderRow(
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
     steps: Int = 0,
+    onValueChangeFinished: (() -> Unit)? = null,
 ) {
     val colors = MochiTheme.colorScheme
     val haptic = LocalHapticFeedback.current
@@ -55,6 +57,8 @@ fun StyleSliderRow(
 
     // 点击/拖动 → 吸附到档位
     val current by rememberUpdatedState(value)
+    val onChange by rememberUpdatedState(onValueChange)
+    val onFinished by rememberUpdatedState(onValueChangeFinished)
     val snap = remember(valueRange, intervals) {
         { raw: Float ->
             val t = ((raw - valueRange.start) / span).coerceIn(0f, 1f)
@@ -77,26 +81,47 @@ fun StyleSliderRow(
                 .fillMaxWidth()
                 .height(44.dp)
                 .pointerInput(valueRange, intervals) {
+                    val slop = viewConfiguration.touchSlop
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         var lastValue = current
+                        var dragging = false
                         fun apply(x: Float) {
-                            val v = snap(valueRange.start + (x / size.width) * span)
+                            val v = snap(valueRange.start + (x.coerceIn(0f, size.width.toFloat()) / size.width) * span)
                             if (v != lastValue) {
                                 lastValue = v
-                                onValueChange(v)
+                                onChange(v)
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
                         }
-                        // 按下立刻跳过去，不用先「抓住」拇指
-                        apply(down.position.x)
-                        down.consume()
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Main)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
-                            change.consume()
-                            apply(change.position.x)
+                            val dx = change.position.x - down.position.x
+                            val dy = change.position.y - down.position.y
+                            if (!dragging) {
+                                if (abs(dx) > slop && abs(dx) > abs(dy)) {
+                                    // 横向为主 → 开始拖滑杆
+                                    dragging = true
+                                    change.consume()
+                                    apply(change.position.x)
+                                } else if (abs(dy) > slop) {
+                                    // 纵向为主 → 交给页面滚动，不抢
+                                    break
+                                }
+                            } else {
+                                change.consume()
+                                apply(change.position.x)
+                            }
+                            if (!change.pressed) {
+                                // 没移动过就是一次点击：抬手时跳过去（点哪跳哪）
+                                if (!dragging) apply(change.position.x)
+                                break
+                            }
+                        }
+                        if (dragging) {
+                            // 抬手后再落地：避免拖动中每一格都触发一次重活（比如重排闹钟）
+                            onFinished?.invoke()
                         }
                     }
                 },

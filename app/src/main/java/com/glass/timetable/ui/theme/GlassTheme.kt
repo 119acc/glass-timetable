@@ -21,7 +21,7 @@ import ui.feice.mochi.theme.mochiGlassMaterials
 object ThemePalette {
     data class Seed(val name: String, val color: Color)
     val all = listOf(
-        Seed("系统", Color(0xFF0A84FF)),
+        Seed("蓝色", Color(0xFF0A84FF)),
         Seed("靛蓝", Color(0xFF5E5CE6)),
         Seed("翠绿", Color(0xFF30D158)),
         Seed("橘红", Color(0xFFFF9F0A)),

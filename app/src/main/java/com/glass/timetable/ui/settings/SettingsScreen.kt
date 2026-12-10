@@ -1,6 +1,7 @@
 package com.glass.timetable.ui.settings
 
 import com.glass.timetable.ui.components.GlassListCard
+import com.glass.timetable.ui.components.StyleSliderRow
 import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
@@ -63,7 +64,6 @@ import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
-import ui.feice.mochi.list.MochiListSliderRow
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
@@ -161,7 +161,10 @@ private fun SettingsScreen(
         navigationIcon = { MochiBackButton(onClick = onBack) },
     ) {
         item {
-            MochiListSection(header = "课表") {
+            MochiListSection(
+                header = "课表",
+                footer = "这里只管课表本身；主题色、玻璃、背景在下面的「外观」和「背景」里，作用于整个 App。",
+            ) {
                 GlassListCard {
                     MochiListRow(
                         "学期与作息",
@@ -171,8 +174,8 @@ private fun SettingsScreen(
                         onClick = onManageAcademic,
                     )
                     MochiListRow(
-                        "个性化",
-                        subtitle = "尺寸、颜色池、轮廓、背景图、拖动课程块",
+                        "课程表外观",
+                        subtitle = "布局、网格尺寸、课程块外观、课程配色",
                         chevron = true,
                         onClick = onOpenStyle,
                     )
@@ -183,7 +186,10 @@ private fun SettingsScreen(
 
         // —— 外观 ——
         item {
-            MochiListSection(header = "外观") {
+            MochiListSection(
+                header = "外观",
+                footer = "主题色管按钮、选中态、滑杆这些强调色；玻璃强度和动态效果作用于整个 App。",
+            ) {
                 GlassListCard {
                     MochiListRow("主题色", value = ThemePalette.nameAt(themeIndex))
                     Row(
@@ -195,7 +201,7 @@ private fun SettingsScreen(
                             Swatch(seed.color, selected = i == themeIndex) { vm.settings.setTheme(i) }
                         }
                     }
-                    MochiListRow("外观模式")
+                    MochiListRow("深浅模式")
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                         MochiSegmentedControl(
                             selectedIndex = themeMode,
@@ -204,13 +210,13 @@ private fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    MochiListSliderRow(
-                        value = glassStrength.toFloat(),
-                        onValueChange = { vm.settings.setGlassStrength(it.toInt()) },
-                        valueRange = 0f..3f,
-                        steps = 3,
+                    StyleSliderRow(
                         title = "玻璃强度",
-                        valueText = listOf("关闭", "低", "中", "高")[glassStrength],
+                        value = glassStrength.toFloat(),
+                        valueRange = 0f..3f,
+                        steps = 2,
+                        valueText = listOf("关闭", "低", "中", "高")[glassStrength.coerceIn(0, 3)],
+                        onValueChange = { vm.settings.setGlassStrength(it.toInt()) },
                     )
                     MochiListRow(
                         "减少动态效果",
@@ -221,6 +227,9 @@ private fun SettingsScreen(
                 }
             }
         }
+
+        // —— 背景 ——
+        item { WallpaperSection(vm) }
 
         // —— 提醒 ——
         item {
@@ -235,14 +244,14 @@ private fun SettingsScreen(
                             })
                         },
                     )
-                    MochiListSliderRow(
+                    StyleSliderRow(
+                        title = "提前提醒",
                         value = reminderLead.toFloat(),
-                        onValueChange = { vm.settings.setReminderLead(it.toInt()) },
-                        onValueChangeFinished = { vm.triggerReminderReschedule() },
                         valueRange = 0f..120f,
                         steps = 11,
-                        title = "提前提醒",
-                        valueText = "$reminderLead 分钟",
+                        valueText = if (reminderLead == 0) "上课时" else "$reminderLead 分钟",
+                        onValueChange = { vm.settings.setReminderLead(it.toInt()) },
+                        onValueChangeFinished = { vm.triggerReminderReschedule() },
                     )
                     if (!notifEnabled) {
                         MochiListRow(

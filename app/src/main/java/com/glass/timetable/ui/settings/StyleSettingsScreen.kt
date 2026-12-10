@@ -1,14 +1,6 @@
 package com.glass.timetable.ui.settings
 
-import com.glass.timetable.ui.components.GlassListCard
-import com.glass.timetable.ui.components.StyleSliderRow
-import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.net.Uri
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,7 +24,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,17 +33,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glass.timetable.data.GridStyle
 import com.glass.timetable.data.entity.Course
+import com.glass.timetable.ui.components.GlassListCard
+import com.glass.timetable.ui.components.StyleSliderRow
 import com.glass.timetable.ui.timetable.CourseBlockSurface
 import com.glass.timetable.viewmodel.TimetableViewModel
 import kotlinx.collections.immutable.persistentListOf
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiSegmentedControl
@@ -65,114 +54,70 @@ import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.picker.MochiColorWell
 import ui.feice.mochi.theme.MochiTheme
-import java.io.File
-import java.io.FileOutputStream
-import kotlin.math.max
 
 /**
- * 个性化设置页。布局参照拾光「个性化」：顶部一块实时预览，下面是分组设置。
- * 所有改动写进 [GridStyle]（整份 JSON 落盘），预览与真实课表共用 [CourseBlockSurface]，
- * 所以「滑一下立刻看到变化」是真的即时，不是两套样式各自实现。
+ * 「课程表外观」页：只管课表自己怎么排、课程块长什么样。
+ *
+ * 分工（这条线要清楚，别和主题混在一起）：
+ * - 主题（设置 → 外观）：主题色、深浅模式、玻璃强度、动态效果、背景 → 影响整个 App
+ * - 这里：布局（几天/从哪天开始/显示哪些信息）、网格尺寸、课程块外观、课程配色 → 只影响课表
+ *
+ * 所以背景图、氛围预设已经移到「设置 → 背景」，页面文字颜色留在这里（它只作用于课表页面）。
  */
 @Composable
 fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val style by vm.settings.gridStyle.collectAsState()
-    val wallpaper by vm.settings.wallpaper.collectAsState()
-    val wallpaperImage by vm.settings.wallpaperImage.collectAsState()
-    val wallpaperDim by vm.settings.wallpaperDim.collectAsState()
 
     var paletteIndex by remember { mutableStateOf<Int?>(null) }
     var resetConfirm by remember { mutableStateOf(false) }
 
     fun update(block: (GridStyle) -> GridStyle) = vm.settings.updateStyle(block)
 
-    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        scope.launch {
-            val path = saveWallpaper(context, uri)
-            if (path == null) {
-                Toast.makeText(context, "图片读取失败", Toast.LENGTH_SHORT).show()
-            } else {
-                vm.settings.setWallpaperImage(path)
-            }
-        }
-    }
-
     MochiLazyLargeTitleScaffold(
         background = Color.Transparent,
-        title = "个性化",
+        title = "课程表外观",
         navigationIcon = { MochiBackButton(onClick = onBack) },
     ) {
         // —— 实时预览 ——
         item {
             MochiListSection(footer = "预览和课表用的是同一份绘制代码，改任何一项都即时生效") {
                 GlassListCard {
-                    StylePreview(
-                        style = style,
-                        isDark = MochiTheme.colorScheme.isDark,
-                        imagePath = wallpaperImage,
-                        dim = wallpaperDim,
-                        preset = wallpaper,
-                    )
-                    MochiListButton("恢复默认样式", onClick = { resetConfirm = true })
+                    StylePreview(style = style, isDark = MochiTheme.colorScheme.isDark)
                 }
             }
         }
 
-        // —— 背景与页面 ——
+        // —— 布局与页面 ——
         item {
-            MochiListSection(header = "背景与页面", footer = "自定义背景图优先于氛围预设；长按不适用，点「移除」即可回到预设") {
+            MochiListSection(header = "课表页面", footer = "控制课表这一页显示什么：几天、从哪天开始、网格与文字。") {
                 GlassListCard {
-                    MochiListRow(
-                        "自定义背景图",
-                        value = if (!wallpaperImage.isNullOrBlank()) "已设置" else "未设置",
-                        subtitle = "从相册选一张图，自动居中裁切铺满",
-                    )
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-                        Text(
-                            "选择图片",
-                            Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { pickImage.launch("image/*") }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            color = MochiTheme.colorScheme.primary,
+                    MochiListRow("显示天数", subtitle = if (style.showWeekends) "周一至周日" else "仅工作日")
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        MochiSegmentedControl(
+                            selectedIndex = if (style.showWeekends) 1 else 0,
+                            onSelect = { v -> update { it.copy(showWeekends = v == 1) } },
+                            items = persistentListOf("5 天", "7 天"),
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                        if (!wallpaperImage.isNullOrBlank()) {
-                            Text(
-                                "移除",
-                                Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        deleteWallpaper(context, wallpaperImage)
-                                        vm.settings.setWallpaperImage(null)
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                                color = MochiTheme.colorScheme.error,
-                            )
-                        }
                     }
-                    StyleSliderRow(
-                        value = wallpaperDim.toFloat(),
-                        onValueChange = { vm.settings.setWallpaperDim(it.toInt()) },
-                        valueRange = 0f..70f,
-                        steps = 6,
-                        title = "背景压暗",
-                        valueText = "$wallpaperDim%",
-                    )
-                    if (wallpaperImage.isNullOrBlank()) {
-                        MochiListRow("氛围", subtitle = listOf("极光", "暖霞", "冷海", "纯色")[wallpaper])
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                            MochiSegmentedControl(
-                                selectedIndex = wallpaper,
-                                onSelect = { vm.settings.setWallpaper(it) },
-                                items = persistentListOf("极光", "暖霞", "冷海", "纯色"),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                    MochiListRow("一周开始于", subtitle = if (style.weekStartSunday) "周日" else "周一")
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        MochiSegmentedControl(
+                            selectedIndex = if (style.weekStartSunday) 1 else 0,
+                            onSelect = { v -> update { it.copy(weekStartSunday = v == 1) } },
+                            items = persistentListOf("周一", "周日"),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
-                    MochiListRow("页面文字颜色")
+                    MochiListRow("显示日期", subtitle = "星期栏里的 12/7 这类日期",
+                        trailing = { MochiSwitch(checked = style.showDate, onCheckedChange = { v -> update { it.copy(showDate = v) } }) })
+                    MochiListRow("显示时间列", subtitle = "左侧节次号与上下课时间",
+                        trailing = { MochiSwitch(checked = style.timeColumn, onCheckedChange = { v -> update { it.copy(timeColumn = v) } }) })
+                    MochiListRow("时间列显示上下课时间", subtitle = "关掉只留节次号",
+                        trailing = { MochiSwitch(checked = style.sectionTime, onCheckedChange = { v -> update { it.copy(sectionTime = v) } }) })
+                    MochiListRow("显示网格线",
+                        trailing = { MochiSwitch(checked = style.gridLines, onCheckedChange = { v -> update { it.copy(gridLines = v) } }) })
+                    MochiListRow("页面文字颜色", subtitle = if (style.pageTextColor == null) "跟随主题" else "已自定义")
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -197,26 +142,6 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
                             )
                         }
                     }
-                    MochiListRow(
-                        "显示日期",
-                        trailing = { MochiSwitch(checked = style.showDate, onCheckedChange = { v -> update { it.copy(showDate = v) } }) },
-                    )
-                    MochiListRow(
-                        "节次时间列",
-                        trailing = { MochiSwitch(checked = style.timeColumn, onCheckedChange = { v -> update { it.copy(timeColumn = v) } }) },
-                    )
-                    MochiListRow(
-                        "节次时间文字",
-                        trailing = { MochiSwitch(checked = style.sectionTime, onCheckedChange = { v -> update { it.copy(sectionTime = v) } }) },
-                    )
-                    MochiListRow(
-                        "网格线",
-                        trailing = { MochiSwitch(checked = style.gridLines, onCheckedChange = { v -> update { it.copy(gridLines = v) } }) },
-                    )
-                    MochiListRow(
-                        "块内显示开始时间",
-                        trailing = { MochiSwitch(checked = style.showStartTime, onCheckedChange = { v -> update { it.copy(showStartTime = v) } }) },
-                    )
                 }
             }
         }
@@ -226,28 +151,28 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
             MochiListSection(header = "网格尺寸") {
                 GlassListCard {
                     StyleSliderRow(
+                        title = "节次高度",
                         value = style.cellHeight.toFloat(),
-                        onValueChange = { v -> update { it.copy(cellHeight = v.toInt()) } },
                         valueRange = 40f..120f,
                         steps = 15,
-                        title = "节次高度",
                         valueText = "${style.cellHeight} dp",
+                        onValueChange = { v -> update { it.copy(cellHeight = v.toInt()) } },
                     )
                     StyleSliderRow(
+                        title = "时间列宽度",
                         value = style.timeColumnWidth.toFloat(),
-                        onValueChange = { v -> update { it.copy(timeColumnWidth = v.toInt()) } },
                         valueRange = 24f..80f,
                         steps = 13,
-                        title = "时间列宽度",
                         valueText = "${style.timeColumnWidth} dp",
+                        onValueChange = { v -> update { it.copy(timeColumnWidth = v.toInt()) } },
                     )
                     StyleSliderRow(
+                        title = "星期栏高度",
                         value = style.headerHeight.toFloat(),
-                        onValueChange = { v -> update { it.copy(headerHeight = v.toInt()) } },
                         valueRange = 30f..72f,
                         steps = 6,
-                        title = "星期栏高度",
                         valueText = "${style.headerHeight} dp",
+                        onValueChange = { v -> update { it.copy(headerHeight = v.toInt()) } },
                     )
                 }
             }
@@ -255,7 +180,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
 
         // —— 课程块 ——
         item {
-            MochiListSection(header = "课程块") {
+            MochiListSection(header = "课程块", footer = "长按课程块抬起后可拖动改星期/节次，拖上下握把改起止节次") {
                 GlassListCard {
                     MochiListRow("轮廓", subtitle = listOf("无边框", "实线", "虚线")[style.border.coerceIn(0, 2)])
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -267,44 +192,44 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
                         )
                     }
                     StyleSliderRow(
+                        title = "圆角",
                         value = style.corner.toFloat(),
-                        onValueChange = { v -> update { it.copy(corner = v.toInt()) } },
                         valueRange = 0f..24f,
                         steps = 23,
-                        title = "圆角",
                         valueText = "${style.corner} dp",
+                        onValueChange = { v -> update { it.copy(corner = v.toInt()) } },
                     )
                     StyleSliderRow(
+                        title = "块间距",
                         value = style.outerPad.toFloat(),
-                        onValueChange = { v -> update { it.copy(outerPad = v.toInt()) } },
                         valueRange = 0f..8f,
                         steps = 7,
-                        title = "块间距",
                         valueText = "${style.outerPad} dp",
+                        onValueChange = { v -> update { it.copy(outerPad = v.toInt()) } },
                     )
                     StyleSliderRow(
+                        title = "块内边距",
                         value = style.innerPad.toFloat(),
-                        onValueChange = { v -> update { it.copy(innerPad = v.toInt()) } },
                         valueRange = 0f..12f,
                         steps = 11,
-                        title = "块内边距",
                         valueText = "${style.innerPad} dp",
+                        onValueChange = { v -> update { it.copy(innerPad = v.toInt()) } },
                     )
                     StyleSliderRow(
+                        title = "不透明度",
                         value = style.alpha.toFloat(),
-                        onValueChange = { v -> update { it.copy(alpha = v.toInt()) } },
                         valueRange = 10f..100f,
                         steps = 17,
-                        title = "不透明度",
                         valueText = "${style.alpha}%",
+                        onValueChange = { v -> update { it.copy(alpha = v.toInt()) } },
                     )
                     StyleSliderRow(
+                        title = "文字大小",
                         value = style.fontScale.toFloat(),
-                        onValueChange = { v -> update { it.copy(fontScale = v.toInt()) } },
                         valueRange = 50f..200f,
                         steps = 14,
-                        title = "文字大小",
                         valueText = "${style.fontScale}%",
+                        onValueChange = { v -> update { it.copy(fontScale = v.toInt()) } },
                     )
                     MochiListRow("内容样式", subtitle = listOf("精简", "标准", "详细")[style.contentStyle.coerceIn(0, 2)])
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -324,6 +249,10 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
                         trailing = { MochiSwitch(checked = style.vCenter, onCheckedChange = { v -> update { it.copy(vCenter = v) } }) },
                     )
                     MochiListRow(
+                        "块内显示开始时间",
+                        trailing = { MochiSwitch(checked = style.showStartTime, onCheckedChange = { v -> update { it.copy(showStartTime = v) } }) },
+                    )
+                    MochiListRow(
                         "显示教室",
                         trailing = { MochiSwitch(checked = style.showClassroom, onCheckedChange = { v -> update { it.copy(showClassroom = v) } }) },
                     )
@@ -339,11 +268,18 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
             }
         }
 
-        // —— 配色 ——
+        // —— 课程配色 ——
         item {
-            MochiListSection(header = "配色", footer = "颜色池共 12 组浅/深配色，改一组会立刻影响所有引用它的课程") {
+            MochiListSection(
+                header = "课程配色",
+                footer = "只管课程块的颜色：12 组浅/深配色按课程分配，改一组会立刻影响引用它的所有课程。" +
+                    "「设置 → 外观 → 主题色」管的是按钮和选中态的强调色，两者互不影响。",
+            ) {
                 GlassListCard {
-                    MochiListRow("配色模式", subtitle = listOf("原色", "柔和", "鲜明", "单色")[style.colorMode.coerceIn(0, 3)])
+                    MochiListRow(
+                        "配色模式",
+                        subtitle = listOf("原色", "柔和", "鲜明", "单色")[style.colorMode.coerceIn(0, 3)],
+                    )
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                         MochiSegmentedControl(
                             selectedIndex = style.colorMode.coerceIn(0, 3),
@@ -352,7 +288,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    MochiListRow("课程文字颜色")
+                    MochiListRow("课程文字颜色", subtitle = if (style.courseTextColor == null) "跟随主题" else "已自定义")
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -378,7 +314,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
                         }
                     }
                     Text(
-                        "颜色池",
+                        "颜色池（点一组改色）",
                         Modifier.padding(start = 16.dp, top = 10.dp, bottom = 6.dp),
                         color = MochiTheme.colorScheme.onSurfaceVariant,
                     )
@@ -403,28 +339,11 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
             }
         }
 
-        // —— 布局 ——
+        // —— 重置 ——
         item {
-            MochiListSection(header = "布局", footer = "长按课程块抬起后可拖动改星期/节次，拖上下握把改起止节次") {
+            MochiListSection(footer = "只重置课表的排版与配色，不影响主题色、玻璃强度和背景。") {
                 GlassListCard {
-                    MochiListRow("显示天数", subtitle = if (style.showWeekends) "周一至周日" else "仅工作日")
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        MochiSegmentedControl(
-                            selectedIndex = if (style.showWeekends) 1 else 0,
-                            onSelect = { v -> update { it.copy(showWeekends = v == 1) } },
-                            items = persistentListOf("5 天", "7 天"),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    MochiListRow("一周开始于", subtitle = if (style.weekStartSunday) "周日" else "周一")
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        MochiSegmentedControl(
-                            selectedIndex = if (style.weekStartSunday) 1 else 0,
-                            onSelect = { v -> update { it.copy(weekStartSunday = v == 1) } },
-                            items = persistentListOf("周一", "周日"),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+                    MochiListButton("恢复默认课表外观", onClick = { resetConfirm = true })
                 }
             }
         }
@@ -504,10 +423,10 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
                 resetConfirm = false
             },
         )
-        ui.feice.mochi.basic.MochiDialog(true, { resetConfirm = false }, "恢复默认样式", actions) {
-            Text("会把尺寸、圆角、边框、颜色池、文字颜色全部恢复成默认值。")
+        ui.feice.mochi.basic.MochiDialog(true, { resetConfirm = false }, "恢复默认课表外观", actions) {
+            Text("会把课表布局、网格尺寸、课程块外观、配色全部恢复成默认值。")
             Text(
-                "自定义背景图会保留。",
+                "主题色、玻璃强度、背景图不受影响。",
                 Modifier.padding(top = 8.dp),
                 color = MochiTheme.colorScheme.onSurfaceVariant,
             )
@@ -532,13 +451,7 @@ private fun PaletteSwatch(light: Color, dark: Color, selected: Boolean, onClick:
 
 /** 迷你课表预览：直接复用 CourseBlockSurface，样式和真课表完全一致 */
 @Composable
-private fun StylePreview(
-    style: GridStyle,
-    isDark: Boolean,
-    imagePath: String?,
-    dim: Int,
-    preset: Int,
-) {
+private fun StylePreview(style: GridStyle, isDark: Boolean) {
     val days = style.displayDays
     val rows = 4
     val cell = 26.dp
@@ -558,12 +471,7 @@ private fun StylePreview(
             .clip(RoundedCornerShape(14.dp)),
     ) {
         Box(Modifier.fillMaxSize()) {
-            com.glass.timetable.ui.components.AnimatedBackground(
-                Modifier.fillMaxSize(),
-                preset = preset,
-                imagePath = imagePath,
-                dim = dim,
-            )
+            com.glass.timetable.ui.components.AnimatedBackground(Modifier.fillMaxSize())
             // 小尺寸预览里几团大半径光斑会叠成一块很深的紫，
             // 压一层表面色让预览底和外面的玻璃卡片保持同一调子。
             Box(
@@ -575,7 +483,6 @@ private fun StylePreview(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val timeW = if (style.timeColumn) style.timeColumnWidth.dp else 0.dp
             val dayW = (maxWidth - timeW) / days.size
-            // 网格线
             Box(
                 Modifier
                     .fillMaxSize()
@@ -595,7 +502,6 @@ private fun StylePreview(
                     )
                 }
             }
-            // 星期表头
             Row(Modifier.fillMaxWidth().height(header), verticalAlignment = Alignment.CenterVertically) {
                 if (style.timeColumn) Box(Modifier.width(timeW))
                 days.forEach { d ->
@@ -608,7 +514,6 @@ private fun StylePreview(
                     }
                 }
             }
-            // 样课
             samples.forEach { c ->
                 val col = days.indexOf(c.weekday).coerceAtLeast(0)
                 val span = (c.endPeriod - c.startPeriod + 1).coerceAtMost(rows)
@@ -633,29 +538,3 @@ private fun StylePreview(
 }
 
 private fun Color.argb(): Long = toArgb().toLong() and 0xFFFFFFFFL
-
-/** 选图后按长边 2048 降采样存 JPEG，只保留最近一张 */
-private suspend fun saveWallpaper(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
-    runCatching {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        val longest = max(bounds.outWidth, bounds.outHeight)
-        var sample = 1
-        while (longest > 0 && longest / sample > 2048) sample *= 2
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-            ?: return@runCatching null
-        val dir = File(context.filesDir, "wallpaper").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
-        val file = File(dir, "wallpaper_${System.currentTimeMillis()}.jpg")
-        FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-        bitmap.recycle()
-        file.absolutePath
-    }.getOrNull()
-}
-
-private fun deleteWallpaper(context: Context, path: String?) {
-    if (path.isNullOrBlank()) return
-    runCatching { File(path).delete() }
-    runCatching { File(context.filesDir, "wallpaper").listFiles()?.forEach { it.delete() } }
-}
