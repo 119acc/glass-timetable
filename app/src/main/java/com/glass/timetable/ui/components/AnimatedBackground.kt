@@ -1,5 +1,7 @@
 package com.glass.timetable.ui.components
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
@@ -7,20 +9,30 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import ui.feice.mochi.anim.LocalMochiReduceMotion
 import ui.feice.mochi.theme.MochiTheme
@@ -28,18 +40,29 @@ import ui.feice.mochi.theme.MochiTheme
 /**
  * 全屏壁纸：**整个应用只有这一处画背景**。
  *
- * 之前「纯色」模式只是把光斑颜色设成 Color.Transparent，结果 copy(alpha) 把 RGB 留成黑色，
- * 画出来是四个半透明黑斑，纯色自然不纯。现在纯色模式直接一把 drawRect 返回，
- * 不画渐染、不画光斑、也不再跑动画。
- *
- * 其余预设也只保留「一层不透明底 + 两个柔光」，不再叠加全幅渐染 + 四个光斑。
+ * 优先级：自定义背景图片 > 氛围预设。图片只在后台解码一次（降采样到 1600px），
+ * 绘制时用 center-crop 铺满，再压一层可调的柔光膜保证前景文字可读——
+ * 这是拾光「壁纸 + 遮罩」的做法，比实时模糊便宜得多。
  */
 @Composable
-fun AnimatedBackground(modifier: Modifier = Modifier, preset: Int = 0) {
+fun AnimatedBackground(
+    modifier: Modifier = Modifier,
+    preset: Int = 0,
+    imagePath: String? = null,
+    dim: Int = 18,
+) {
     val colors = MochiTheme.colorScheme
     val reduceMotion = LocalMochiReduceMotion.current
     val lifecycle = LocalLifecycleOwner.current
     val flat = preset == 3 || reduceMotion == true
+
+    val image by produceState<ImageBitmap?>(initialValue = null, imagePath) {
+        value = if (imagePath.isNullOrBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) { loadSampled(imagePath)?.asImageBitmap() }
+        }
+    }
 
     // 纯色模式用绝对纯的白/黑，不掺主题色的灰；其余预设用主题背景打底
     val base = if (preset == 3) {
@@ -60,8 +83,8 @@ fun AnimatedBackground(modifier: Modifier = Modifier, preset: Int = 0) {
     }
 
     var t by remember { mutableFloatStateOf(0.5f) }
-    LaunchedEffect(flat, lifecycle) {
-        if (flat) {
+    LaunchedEffect(flat, lifecycle, image) {
+        if (flat || image != null) {
             t = 0.5f
             return@LaunchedEffect
         }
@@ -76,6 +99,41 @@ fun AnimatedBackground(modifier: Modifier = Modifier, preset: Int = 0) {
 
     Canvas(modifier.fillMaxSize()) {
         drawRect(color = base)
+
+        val picture = image
+        if (picture != null) {
+            // center-crop：取覆盖全屏的最短缩放，多余部分居中裁掉
+            val scale = max(size.width / picture.width, size.height / picture.height)
+            val w = (picture.width * scale).roundToInt()
+            val h = (picture.height * scale).roundToInt()
+            drawImage(
+                image = picture,
+                srcOffset = IntOffset.Zero,
+                srcSize = IntSize(picture.width, picture.height),
+                dstOffset = IntOffset(
+                    ((size.width - w) / 2f).roundToInt(),
+                    ((size.height - h) / 2f).roundToInt(),
+                ),
+                dstSize = IntSize(w, h),
+            )
+            // 柔光膜：浅色图配白膜、深色图配黑膜，中间再叠一道上下渐深，
+            // 保证大标题、卡片文字和底部标签栏在任何照片上都能读（拾光的壁纸遮罩思路）
+            val scrim = if (colors.isDark) Color.Black else Color.White
+            val veil = (0.20f + (dim / 100f) * 0.55f).coerceIn(0f, 0.8f)
+            drawRect(color = scrim.copy(alpha = veil))
+            drawRect(
+                brush = Brush.verticalGradient(
+                    listOf(
+                        scrim.copy(alpha = 0.18f),
+                        Color.Transparent,
+                        Color.Transparent,
+                        scrim.copy(alpha = 0.22f),
+                    ),
+                ),
+            )
+            return@Canvas
+        }
+
         if (flat) return@Canvas
 
         val glowScale = if (colors.isDark) 0.42f else 1f
@@ -100,3 +158,20 @@ fun AnimatedBackground(modifier: Modifier = Modifier, preset: Int = 0) {
         )
     }
 }
+
+/** 按 2048px 长边降采样解码，避免 4000px 原图占几十 MB 位图内存。 */
+private fun loadSampled(path: String): Bitmap? = runCatching {
+    val file = File(path)
+    if (!file.exists()) return@runCatching null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    val longest = max(bounds.outWidth, bounds.outHeight)
+    if (longest <= 0) return@runCatching null
+    var sample = 1
+    while (longest / sample > 2048) sample *= 2
+    val opts = BitmapFactory.Options().apply {
+        inSampleSize = sample
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    BitmapFactory.decodeFile(path, opts)
+}.getOrNull()

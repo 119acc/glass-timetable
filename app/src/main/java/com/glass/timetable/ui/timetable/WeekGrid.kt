@@ -2,15 +2,21 @@ package com.glass.timetable.ui.timetable
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerSnapDistance
@@ -18,22 +24,35 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.glass.timetable.data.GridStyle
 import com.glass.timetable.data.WeekUtils
 import com.glass.timetable.data.entity.Course
 import com.glass.timetable.data.entity.CourseCancellation
@@ -41,22 +60,21 @@ import com.glass.timetable.data.entity.CourseReschedule
 import com.glass.timetable.data.entity.Period
 import ui.feice.mochi.theme.MochiTheme
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /*
- * 布局方案参考：
- * - ShiGuangSchedule/shiguangschedule (Apache-2.0) ScheduleGrid.kt：单个 Layout + 冲突分栏
- * - 6lanshen-dongye/MySchedule (MIT) ScheduleScreen.kt：name@location、起止时间、一次翻一周
- * 个性化参数（5/7 天、起始日、时间列、网格线、字号、内容样式、配色）按拾光的课表配置思路落实。
+ * 布局与交互方案参考（只借鉴结构，代码按本项目数据模型重写）：
+ * - ShiGuangSchedule/shiguangschedule (Apache-2.0) ScheduleGrid.kt：单 Layout + 冲突分栏，
+ *   长按抬起课程块 → 拖动 body 改星期/节次、拖上下手柄改起止节次，测量与摆放都在 Layout 里算偏移；
+ * - 6lanshen-dongye/MySchedule (MIT) ScheduleScreen.kt：name@location、一次翻一周。
+ * 样式参数来自 GridStyle（对应拾光 ScheduleGridStyle）。
  */
 
-private val TimeColumnWidth = 46.dp
-private val HeaderHeight = 40.dp
-private val DefaultCellHeight = 62.dp
-private val DefaultBlockCorner = 10.dp
-private val DefaultBlockGap = 3.dp
-
-/** 一周实际显示的星期，1=周一 .. 7=周日；顺序即列顺序 */
-private val AllDays = (1..7).toList()
+/** 拖拽状态：0 空闲，1 移动整块，2 拖上边，3 拖下边 */
+private const val DRAG_NONE = 0
+private const val DRAG_BODY = 1
+private const val DRAG_TOP = 2
+private const val DRAG_BOTTOM = 3
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -65,23 +83,14 @@ fun WeekPager(
     periods: List<Period>,
     pagerState: PagerState,
     semesterStart: Long,
+    style: GridStyle,
+    isDark: Boolean,
     onCellClick: (weekday: Int, period: Int) -> Unit,
     onCourseClick: (Course) -> Unit,
+    onCourseMoved: (course: Course, weekday: Int, start: Int, end: Int, adjusted: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     cancellations: List<CourseCancellation> = emptyList(),
     reschedules: List<CourseReschedule> = emptyList(),
-    displayDays: List<Int> = AllDays,
-    cellHeight: Dp = DefaultCellHeight,
-    blockCorner: Dp = DefaultBlockCorner,
-    blockGap: Dp = DefaultBlockGap,
-    blockAlpha: Float = 1f,
-    showTimeColumn: Boolean = true,
-    showGridLines: Boolean = true,
-    fontScale: Float = 1f,
-    contentStyle: Int = 1,
-    colorMode: Int = 0,
-    showClassroom: Boolean = true,
-    showTeacher: Boolean = true,
 ) {
     val maxPeriod = max(
         periods.maxOfOrNull { it.number } ?: 10,
@@ -89,7 +98,9 @@ fun WeekPager(
     ).coerceAtLeast(1)
     HorizontalPager(
         state = pagerState,
-        modifier = modifier.fillMaxWidth().height(HeaderHeight + cellHeight * maxPeriod),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(style.headerHeight.dp + style.cellHeight.dp * maxPeriod),
         beyondViewportPageCount = 1,
         flingBehavior = PagerDefaults.flingBehavior(
             state = pagerState,
@@ -101,22 +112,13 @@ fun WeekPager(
             periods = periods,
             week = page + 1,
             semesterStart = semesterStart,
+            style = style,
+            isDark = isDark,
             onCellClick = onCellClick,
             onCourseClick = onCourseClick,
+            onCourseMoved = onCourseMoved,
             canceledCourseIds = cancellations.filter { it.week == page + 1 }.map { it.courseId }.toSet(),
             reschedules = reschedules.filter { it.week == page + 1 },
-            displayDays = displayDays,
-            cellHeight = cellHeight,
-            blockCorner = blockCorner,
-            blockGap = blockGap,
-            blockAlpha = blockAlpha,
-            showTimeColumn = showTimeColumn,
-            showGridLines = showGridLines,
-            fontScale = fontScale,
-            contentStyle = contentStyle,
-            colorMode = colorMode,
-            showClassroom = showClassroom,
-            showTeacher = showTeacher,
         )
     }
 }
@@ -178,30 +180,22 @@ fun WeekGrid(
     periods: List<Period>,
     week: Int,
     semesterStart: Long,
+    style: GridStyle,
+    isDark: Boolean,
     onCellClick: (weekday: Int, period: Int) -> Unit,
     onCourseClick: (Course) -> Unit,
+    onCourseMoved: (course: Course, weekday: Int, start: Int, end: Int, adjusted: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     canceledCourseIds: Set<Long> = emptySet(),
     reschedules: List<CourseReschedule> = emptyList(),
-    displayDays: List<Int> = AllDays,
-    cellHeight: Dp = DefaultCellHeight,
-    blockCorner: Dp = DefaultBlockCorner,
-    blockGap: Dp = DefaultBlockGap,
-    blockAlpha: Float = 1f,
-    showTimeColumn: Boolean = true,
-    showGridLines: Boolean = true,
-    fontScale: Float = 1f,
-    contentStyle: Int = 1,
-    colorMode: Int = 0,
-    showClassroom: Boolean = true,
-    showTeacher: Boolean = true,
 ) {
-    val days = displayDays.ifEmpty { AllDays }
+    val days = style.displayDays
     val dayCount = days.size
     val maxPeriod = max(
         periods.maxOfOrNull { it.number } ?: 10,
         courses.maxOfOrNull { it.endPeriod } ?: 10,
     ).coerceAtLeast(1)
+
     val adjustByCourse = reschedules.associateBy { it.courseId }
     val visible = courses.filter { it.occursInWeek(week) && it.id !in canceledCourseIds }
         .map { base ->
@@ -215,48 +209,75 @@ fun WeekGrid(
             display to (adjust != null)
         }
     val blocks = buildBlocks(visible, days)
-    val gridColor = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.16f)
+
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val cellPx = with(density) { style.cellHeight.dp.toPx() }
+
+    var gridWidth by remember { mutableIntStateOf(0) }
+    var liftedId by remember { mutableStateOf<Long?>(null) }
+    var dragMode by remember { mutableIntStateOf(DRAG_NONE) }
+    var dragDX by remember { mutableFloatStateOf(0f) }
+    var dragDY by remember { mutableFloatStateOf(0f) }
+
+    fun resetDrag() {
+        liftedId = null
+        dragMode = DRAG_NONE
+        dragDX = 0f
+        dragDY = 0f
+    }
+
+    // 换周 / 换数据时清掉抬起态，避免上一页的漂浮块留在新周
+    LaunchedEffect(week) { resetDrag() }
+
+    val pageColor = style.pageTextColor?.let { Color(it) } ?: MochiTheme.colorScheme.onSurface
+    val subColor = style.pageTextColor?.let { Color(it).copy(alpha = 0.62f) } ?: MochiTheme.colorScheme.onSurfaceVariant
+    val gridColor = subColor.copy(alpha = 0.40f)
     val todayStart = WeekUtils.startOfDay(System.currentTimeMillis())
 
     Column(modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().height(HeaderHeight)) {
-            if (showTimeColumn) Box(Modifier.width(TimeColumnWidth))
+        Row(Modifier.fillMaxWidth().height(style.headerHeight.dp)) {
+            if (style.timeColumn) Box(Modifier.width(style.timeColumnWidth.dp))
             days.forEach { wd ->
                 val dayMillis = WeekUtils.weekMonday(semesterStart, week) + (wd - 1).toLong() * 86_400_000L
                 val isToday = WeekUtils.startOfDay(dayMillis) == todayStart
                 Column(
                     Modifier
                         .weight(1f)
-                        .height(HeaderHeight)
-                        .padding(top = 4.dp)
+                        .height(style.headerHeight.dp)
+                        .padding(top = 4.dp, start = 1.dp, end = 1.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (isToday) MochiTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
                         WeekUtils.dayName(wd),
-                        color = if (isToday) MochiTheme.colorScheme.primary else MochiTheme.colorScheme.onSurface,
+                        color = if (isToday) MochiTheme.colorScheme.primary else pageColor,
                         fontSize = 12.sp,
                         fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
                     )
-                    Text(
-                        dayOfMonth(dayMillis),
-                        color = if (isToday) MochiTheme.colorScheme.primary else MochiTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 10.sp,
-                    )
+                    if (style.showDate) {
+                        Text(
+                            dayOfMonth(dayMillis),
+                            color = if (isToday) MochiTheme.colorScheme.primary else subColor,
+                            fontSize = 10.sp,
+                        )
+                    }
                 }
             }
         }
 
-        Row(Modifier.fillMaxWidth().height(cellHeight * maxPeriod)) {
-            if (showTimeColumn) {
-                Column(Modifier.width(TimeColumnWidth)) {
+        Row(Modifier.fillMaxWidth().height(style.cellHeight.dp * maxPeriod)) {
+            if (style.timeColumn) {
+                Column(Modifier.width(style.timeColumnWidth.dp)) {
                     for (p in 1..maxPeriod) {
                         val period = periods.firstOrNull { it.number == p }
-                        Column(Modifier.height(cellHeight).padding(start = 6.dp, top = 5.dp)) {
-                            Text(p.toString(), color = MochiTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Bold, lineHeight = 15.sp)
-                            Text(period?.startTime.orEmpty(), color = MochiTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp, lineHeight = 11.sp)
-                            Text(period?.endTime.orEmpty(), color = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), fontSize = 9.sp, lineHeight = 11.sp)
+                        Column(Modifier.height(style.cellHeight.dp).padding(start = 6.dp, top = 5.dp)) {
+                            Text(p.toString(), color = pageColor, fontSize = 13.sp, fontWeight = FontWeight.Bold, lineHeight = 15.sp)
+                            if (style.sectionTime) {
+                                Text(period?.startTime.orEmpty(), color = subColor, fontSize = 9.sp, lineHeight = 11.sp)
+                                Text(period?.endTime.orEmpty(), color = subColor.copy(alpha = 0.7f), fontSize = 9.sp, lineHeight = 11.sp)
+                            }
                         }
                     }
                 }
@@ -265,12 +286,13 @@ fun WeekGrid(
             Box(
                 Modifier
                     .weight(1f)
-                    .height(cellHeight * maxPeriod)
+                    .height(style.cellHeight.dp * maxPeriod)
+                    .onSizeChanged { gridWidth = it.width }
                     .then(
-                        if (showGridLines) {
+                        if (style.gridLines) {
                             Modifier.drawBehind {
                                 val dayWidth = size.width / dayCount
-                                val rowPx = cellHeight.toPx()
+                                val rowPx = style.cellHeight.dp.toPx()
                                 for (j in 0..dayCount) {
                                     val x = j * dayWidth
                                     drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
@@ -288,9 +310,13 @@ fun WeekGrid(
             ) {
                 Column {
                     for (p in 1..maxPeriod) {
-                        Row(Modifier.fillMaxWidth().height(cellHeight)) {
+                        Row(Modifier.fillMaxWidth().height(style.cellHeight.dp)) {
                             days.forEach { wd ->
-                                Box(Modifier.weight(1f).height(cellHeight).clickable { onCellClick(wd, p) })
+                                Box(
+                                    Modifier.weight(1f).height(style.cellHeight.dp).clickable {
+                                        if (liftedId != null) resetDrag() else onCellClick(wd, p)
+                                    },
+                                )
                             }
                         }
                     }
@@ -298,41 +324,176 @@ fun WeekGrid(
                 Layout(
                     content = {
                         blocks.forEach { block ->
-                            CourseBlock(
-                                course = block.course,
-                                adjusted = block.adjusted,
-                                span = block.span,
-                                corner = blockCorner,
-                                gap = blockGap,
-                                alpha = blockAlpha,
-                                fontScale = fontScale,
-                                contentStyle = contentStyle,
-                                colorMode = colorMode,
-                                showClassroom = showClassroom,
-                                showTeacher = showTeacher,
-                                onClick = { onCourseClick(block.course) },
-                            )
+                            val lifted = liftedId == block.course.id
+                            val span = block.span
+                            val startTime = periods.firstOrNull { it.number == block.start }?.startTime
+                            Box(
+                                Modifier
+                                    .zIndex(if (lifted) 2f else 0f)
+                                    .padding(style.outerPad.dp)
+                                    .then(
+                                        if (lifted) {
+                                            Modifier.shadow(10.dp, RoundedCornerShape(style.corner.dp), clip = false)
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .pointerInput(block.course.id, style.cellHeight) {
+                                        // 不拆成「点击 / 长按 / 拖动」三个 detector：
+                                        // 长按成功后在同一手势流里接管拖动，Pager 才抢不走横向位移。
+                                        val slop = viewConfiguration.touchSlop
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                            // 已经抬起的块不用再等长按，直接可拖；再点一次收回
+                                            val alreadyLifted = liftedId == block.course.id
+                                            // 已抬起时，上下 18dp 留给缩放手柄，整块拖动不在这里抢事件
+                                            val edge = 18.dp.toPx()
+                                            if (alreadyLifted && (down.position.y < edge || down.position.y > size.height - edge)) {
+                                                return@awaitEachGesture
+                                            }
+                                            val hold = if (alreadyLifted) down else awaitLongPressOrCancellation(down.id)
+                                            if (hold == null) {
+                                                val up = currentEvent.changes.firstOrNull { it.id == down.id }
+                                                if (up != null && up.changedToUp()) onCourseClick(block.course)
+                                                return@awaitEachGesture
+                                            }
+                                            if (!alreadyLifted) {
+                                                liftedId = block.course.id
+                                                dragMode = DRAG_NONE
+                                                dragDX = 0f
+                                                dragDY = 0f
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            }
+
+                                            var accX = 0f
+                                            var accY = 0f
+                                            var moving = false
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                val change = event.changes.firstOrNull { it.id == hold.id } ?: break
+                                                if (!change.pressed) break
+                                                accX += change.positionChange().x
+                                                accY += change.positionChange().y
+                                                if (!moving && (accX * accX + accY * accY) > slop * slop) moving = true
+                                                if (moving) {
+                                                    change.consume()
+                                                    dragMode = DRAG_BODY
+                                                    dragDX = accX
+                                                    dragDY = accY
+                                                }
+                                            }
+                                            val dayW = gridWidth / dayCount.toFloat()
+                                            if (moving && dayW > 0f) {
+                                                val dCol = (accX / dayW).roundToInt()
+                                                val dRow = (accY / cellPx).roundToInt()
+                                                val col = days.indexOf(block.day).coerceAtLeast(0)
+                                                val newCol = (col + dCol).coerceIn(0, days.lastIndex)
+                                                val newStart = (block.start + dRow)
+                                                    .coerceIn(1, (maxPeriod - span + 1).coerceAtLeast(1))
+                                                if (newCol != col || newStart != block.start) {
+                                                    onCourseMoved(
+                                                        block.course,
+                                                        days[newCol],
+                                                        newStart,
+                                                        newStart + span - 1,
+                                                        block.adjusted,
+                                                    )
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
+                                            }
+                                            // 拖动结束或「已抬起时又点一下」才收回；单纯长按则保持抬起，方便接着拉手柄
+                                            if (moving || alreadyLifted) resetDrag()
+                                        }
+                                    },
+                            ) {
+                                CourseBlockSurface(
+                                    course = block.course,
+                                    style = style,
+                                    isDark = isDark,
+                                    span = span,
+                                    adjusted = block.adjusted,
+                                    lifted = lifted,
+                                    startTime = startTime,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                if (lifted) {
+                                    ResizeHandle(
+                                        modifier = Modifier.align(Alignment.TopCenter),
+                                        onStart = {
+                                            dragMode = DRAG_TOP
+                                            dragDY = 0f
+                                        },
+                                        onDrag = { dy -> dragDY += dy },
+                                        onEnd = {
+                                            val dRow = (dragDY / cellPx).roundToInt()
+                                            val newStart = (block.start + dRow).coerceIn(1, block.start + span - 1)
+                                            if (newStart != block.start) {
+                                                onCourseMoved(
+                                                    block.course,
+                                                    block.day,
+                                                    newStart,
+                                                    block.start + span - 1,
+                                                    block.adjusted,
+                                                )
+                                            }
+                                            resetDrag()
+                                        },
+                                        onCancel = { resetDrag() },
+                                    )
+                                    ResizeHandle(
+                                        modifier = Modifier.align(Alignment.BottomCenter),
+                                        onStart = {
+                                            dragMode = DRAG_BOTTOM
+                                            dragDY = 0f
+                                        },
+                                        onDrag = { dy -> dragDY += dy },
+                                        onEnd = {
+                                            val dRow = (dragDY / cellPx).roundToInt()
+                                            val newEnd = (block.start + span - 1 + dRow).coerceIn(block.start, maxPeriod)
+                                            if (newEnd != block.start + span - 1) {
+                                                onCourseMoved(block.course, block.day, block.start, newEnd, block.adjusted)
+                                            }
+                                            resetDrag()
+                                        },
+                                        onCancel = { resetDrag() },
+                                    )
+                                }
+                            }
                         }
                     },
                 ) { measurables, constraints ->
                     val dayWidth = constraints.maxWidth / dayCount.toFloat()
+                    val minHeight = (cellPx * 0.6f).toInt()
                     val placeables = measurables.mapIndexed { index, measurable ->
                         val block = blocks[index]
+                        val lifted = liftedId == block.course.id
+                        var h = (cellPx * block.span).toInt()
+                        if (lifted && dragMode == DRAG_TOP) h = (h - dragDY).toInt().coerceAtLeast(minHeight)
+                        if (lifted && dragMode == DRAG_BOTTOM) {
+                            val maxH = ((maxPeriod - block.start + 1) * cellPx).toInt()
+                            h = (h + dragDY).toInt().coerceIn(minHeight, maxH)
+                        }
                         measurable.measure(
                             Constraints.fixed(
                                 width = (dayWidth / block.subCount).toInt(),
-                                height = (cellHeight * block.span).toPx().toInt(),
+                                height = h,
                             ),
                         )
                     }
                     layout(constraints.maxWidth, constraints.maxHeight) {
                         placeables.forEachIndexed { index, placeable ->
                             val block = blocks[index]
+                            val lifted = liftedId == block.course.id
                             val col = days.indexOf(block.day).coerceAtLeast(0)
-                            placeable.placeRelative(
-                                x = (col * dayWidth + block.subIndex * dayWidth / block.subCount).toInt(),
-                                y = (cellHeight * (block.start - 1)).toPx().toInt(),
-                            )
+                            var x = col * dayWidth + block.subIndex * dayWidth / block.subCount
+                            var y = cellPx * (block.start - 1)
+                            if (lifted && dragMode == DRAG_BODY) {
+                                x += dragDX
+                                y += dragDY
+                            } else if (lifted && dragMode == DRAG_TOP) {
+                                y += dragDY
+                            }
+                            placeable.placeRelative(x.toInt(), y.toInt())
                         }
                     }
                 }
@@ -341,76 +502,43 @@ fun WeekGrid(
     }
 }
 
+/** 抬起后上下两条小握把，拖动即改起止节次 */
 @Composable
-private fun CourseBlock(
-    course: Course,
-    adjusted: Boolean,
-    span: Int,
-    corner: Dp,
-    gap: Dp,
-    alpha: Float,
-    fontScale: Float,
-    contentStyle: Int,
-    colorMode: Int,
-    showClassroom: Boolean,
-    showTeacher: Boolean,
-    onClick: () -> Unit,
+private fun ResizeHandle(
+    modifier: Modifier = Modifier,
+    onStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onEnd: () -> Unit,
+    onCancel: () -> Unit,
 ) {
-    val rawTint = if (course.color != 0) Color(course.color) else MochiTheme.colorScheme.primary
-    val tint = when (colorMode) {
-        1 -> lerp(rawTint, MochiTheme.colorScheme.surface, 0.45f)
-        3 -> MochiTheme.colorScheme.primary
-        else -> rawTint
-    }
-    val vivid = colorMode == 2
-    val a = alpha * if (vivid) 1.25f else if (colorMode == 1) 0.8f else 1f
-    val shape = RoundedCornerShape(corner)
-    val s = fontScale.coerceIn(0.8f, 1.3f)
-
     Box(
-        Modifier
-            .padding(gap)
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        tint.copy(alpha = (0.42f * a).coerceAtMost(1f)),
-                        tint.copy(alpha = (0.26f * a).coerceAtMost(1f)),
-                    ),
-                ),
-            )
-            .border(1.dp, tint.copy(alpha = (0.55f * a).coerceAtMost(1f)), shape)
-            .clickable(onClick = onClick),
+        modifier
+            .widthIn(min = 44.dp)
+            .height(16.dp)
+            .pointerInput(Unit) {
+                var acc = 0f
+                detectDragGestures(
+                    onDragStart = {
+                        acc = 0f
+                        onStart()
+                    },
+                    onDragEnd = { onEnd() },
+                    onDragCancel = { onCancel() },
+                ) { change, drag ->
+                    change.consume()
+                    acc += drag.y
+                    onDrag(drag.y)
+                }
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.fillMaxWidth().height(3.dp).background(tint.copy(alpha = a.coerceAtMost(1f))))
-        Column(Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 4.dp)) {
-            val title = when {
-                contentStyle == 0 -> course.name
-                !showClassroom || course.classroom.isBlank() -> course.name
-                else -> "${course.name}@${course.classroom}"
-            }
-            Text(
-                title,
-                color = MochiTheme.colorScheme.onSurface,
-                fontSize = (if (span <= 1) 10f * s else 11f * s).sp,
-                lineHeight = (if (span <= 1) 12f * s else 14f * s).sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = if (contentStyle == 2) 4 else if (span <= 1) 2 else 8,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (contentStyle == 2 && showClassroom && course.classroom.isNotBlank()) {
-                Text(course.classroom, color = MochiTheme.colorScheme.onSurfaceVariant, fontSize = (9f * s).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (showTeacher && contentStyle > 0 && span >= 2 && course.teacher.isNotBlank()) {
-                Text(course.teacher, color = MochiTheme.colorScheme.onSurfaceVariant, fontSize = (9f * s).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (contentStyle == 2 && span >= 3) {
-                Text(course.weeksLabel(), color = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f), fontSize = (8f * s).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        if (adjusted) {
-            Text("调", Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp), color = tint, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-        }
+        Box(
+            Modifier
+                .width(22.dp)
+                .height(3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(MochiTheme.colorScheme.primary),
+        )
     }
 }
 

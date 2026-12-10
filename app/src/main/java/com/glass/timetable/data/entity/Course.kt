@@ -1,5 +1,6 @@
 package com.glass.timetable.data.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -26,7 +27,10 @@ data class Course(
     val weekParity: Int = 0,   // 0=每周, 1=单周, 2=双周
     val extraWeeks: String = "",// 额外周次，逗号分隔，例如 "1,3,16"
     val note: String = "",
-    val color: Int = 0,        // 0 表示自动分配调色板
+    val color: Int = 0,        // 自定义 ARGB，0 表示跟随颜色池
+    /** 颜色池下标（-1 表示按课程名自动分配）；改颜色池会即时影响所有课程 */
+    @ColumnInfo(defaultValue = "-1")
+    val colorIndex: Int = -1,
     val credits: Float = 0f,
     val createdAt: Long = System.currentTimeMillis(),
 ) {

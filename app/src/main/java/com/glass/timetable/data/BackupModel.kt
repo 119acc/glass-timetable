@@ -63,6 +63,7 @@ data class CourseDto(
     val extraWeeks: String = "",
     val note: String = "",
     val color: Int = 0,
+    val colorIndex: Int = -1,
     val credits: Float = 0f,
     /** 导出时的稳定关联键；恢复后会被映射为新的数据库 id。 */
     val key: String = "",
@@ -129,7 +130,7 @@ object BackupModelMapper {
     fun Period.toDto() = PeriodDto(number, startTime, endTime, label)
     fun Course.toDto() = CourseDto(
         name, teacher, classroom, weekday, startPeriod, endPeriod, weekStart, weekEnd,
-        weekParity, extraWeeks, note, color, credits, key = id.toString(), semesterKey = semesterId.toString(),
+        weekParity, extraWeeks, note, color, colorIndex, credits, key = id.toString(), semesterKey = semesterId.toString(),
     )
     fun Homework.toDto(courseName: String?) =
         HomeworkDto(title, courseName, dueAt, note, done, priority, courseId?.toString())
@@ -152,6 +153,6 @@ object BackupModelMapper {
         semesterId = semesterId, name = name, teacher = teacher, classroom = classroom,
         weekday = weekday, startPeriod = startPeriod, endPeriod = endPeriod,
         weekStart = weekStart, weekEnd = weekEnd, weekParity = weekParity, extraWeeks = extraWeeks,
-        note = note, color = color, credits = credits,
+        note = note, color = color, colorIndex = colorIndex, credits = credits,
     )
 }

@@ -17,6 +17,7 @@ import com.glass.timetable.ui.tasks.TasksScreen
 import com.glass.timetable.ui.theme.GlassTimetableTheme
 import com.glass.timetable.ui.settings.AcademicSettingsScreen
 import com.glass.timetable.ui.settings.SettingsScreenHost
+import com.glass.timetable.ui.settings.StyleSettingsScreen
 import com.glass.timetable.ui.timetable.TimetableScreen
 import com.glass.timetable.ui.today.TodayScreen
 import com.glass.timetable.viewmodel.TimetableViewModel
@@ -41,11 +42,18 @@ fun GlassTimetableApp() {
         ProvideMochiOverscroll {
             val nav = rememberMochiNavigator("home")
             val wallpaper by vm.settings.wallpaper.collectAsState()
+            val wallpaperImage by vm.settings.wallpaperImage.collectAsState()
+            val wallpaperDim by vm.settings.wallpaperDim.collectAsState()
             Box(Modifier.fillMaxSize()) {
                 // 壁纸只负责被看见，不再录进任何 backdrop。
                 // 之前它被包在根级 mochiBackdropSource 里，每 50ms 漂移一次就把整页重录一遍；
                 // 而 TabScaffold / 标题栏自己已经会录制页面内容，根级这一层纯属重复。
-                AnimatedBackground(Modifier.fillMaxSize(), preset = wallpaper)
+                AnimatedBackground(
+                    Modifier.fillMaxSize(),
+                    preset = wallpaper,
+                    imagePath = wallpaperImage,
+                    dim = wallpaperDim,
+                )
                 // 关掉 NavHost 的整页 windowGlass：浮层玻璃会回退到当前页面的 backdrop
                 // （Mochi 的 overlayBackdropSource 支持 page source），不需要再录一遍整页。
                 MochiNavHost(
@@ -70,7 +78,9 @@ fun GlassTimetableApp() {
                             onBack = { nav.pop() },
                             onManageAcademic = { nav.push("academic") },
                             onOpenJiaowu = { nav.push("jiaowu") },
+                            onOpenStyle = { nav.push("style") },
                         )
+                        "style" -> StyleSettingsScreen(vm, onBack = { nav.pop() })
                         "academic" -> AcademicSettingsScreen(vm, onBack = { nav.pop() })
                         "jiaowu" -> JiaowuImportScreen(vm, onBack = { nav.pop() })
                         else -> Text("未找到页面")

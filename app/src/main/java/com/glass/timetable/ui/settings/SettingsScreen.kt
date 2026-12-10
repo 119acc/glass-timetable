@@ -74,8 +74,9 @@ fun SettingsScreenHost(
     onBack: () -> Unit,
     onManageAcademic: () -> Unit,
     onOpenJiaowu: () -> Unit,
+    onOpenStyle: () -> Unit,
 ) {
-    SettingsScreen(vm, onBack, onManageAcademic, onOpenJiaowu)
+    SettingsScreen(vm, onBack, onManageAcademic, onOpenJiaowu, onOpenStyle)
 }
 
 @Composable
@@ -84,6 +85,7 @@ private fun SettingsScreen(
     onBack: () -> Unit,
     onManageAcademic: () -> Unit,
     onOpenJiaowu: () -> Unit,
+    onOpenStyle: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -95,20 +97,6 @@ private fun SettingsScreen(
     val remindersEnabled by vm.settings.remindersEnabled.collectAsState()
     val reminderLead by vm.settings.reminderLead.collectAsState()
     val activeSemester by vm.activeSemester.collectAsState()
-    val cellHeight by vm.settings.cellHeight.collectAsState()
-    val blockCorner by vm.settings.blockCorner.collectAsState()
-    val blockGap by vm.settings.blockGap.collectAsState()
-    val blockAlpha by vm.settings.blockAlpha.collectAsState()
-    val showClassroom by vm.settings.showClassroom.collectAsState()
-    val showTeacher by vm.settings.showTeacher.collectAsState()
-    val wallpaper by vm.settings.wallpaper.collectAsState()
-    val showWeekends by vm.settings.showWeekends.collectAsState()
-    val weekStartSunday by vm.settings.weekStartSunday.collectAsState()
-    val showTimeColumn by vm.settings.showTimeColumn.collectAsState()
-    val showGridLines by vm.settings.showGridLines.collectAsState()
-    val fontScale by vm.settings.fontScale.collectAsState()
-    val contentStyle by vm.settings.contentStyle.collectAsState()
-    val colorMode by vm.settings.colorMode.collectAsState()
 
     var pasteState by remember { mutableStateOf<PasteState?>(null) }
     var pendingImport by remember { mutableStateOf<CourseImportResult?>(null) }
@@ -182,143 +170,16 @@ private fun SettingsScreen(
                         chevron = true,
                         onClick = onManageAcademic,
                     )
-                }
-            }
-        }
-
-        // —— 课表布局 ——
-        item {
-            MochiListSection(header = "课表布局", footer = "直接改变列数与网格密度，返回课表立即生效") {
-                MochiListCard {
-                    MochiListRow("显示天数", subtitle = if (showWeekends) "周一至周日" else "仅工作日")
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        MochiSegmentedControl(
-                            selectedIndex = if (showWeekends) 1 else 0,
-                            onSelect = { vm.settings.setShowWeekends(it == 1) },
-                            items = persistentListOf("5 天", "7 天"),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    MochiListRow("一周开始于", subtitle = if (weekStartSunday) "周日" else "周一")
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        MochiSegmentedControl(
-                            selectedIndex = if (weekStartSunday) 1 else 0,
-                            onSelect = { vm.settings.setWeekStartSunday(it == 1) },
-                            items = persistentListOf("周一", "周日"),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    MochiListSliderRow(
-                        value = cellHeight.toFloat(),
-                        onValueChange = { vm.settings.setCellHeight(it.toInt()) },
-                        valueRange = 40f..110f,
-                        steps = 13,
-                        title = "节次高度",
-                        valueText = "$cellHeight dp",
-                    )
                     MochiListRow(
-                        "显示节次时间列",
-                        trailing = { MochiSwitch(checked = showTimeColumn, onCheckedChange = { vm.settings.setShowTimeColumn(it) }) },
-                    )
-                    MochiListRow(
-                        "显示网格线",
-                        trailing = { MochiSwitch(checked = showGridLines, onCheckedChange = { vm.settings.setShowGridLines(it) }) },
+                        "个性化",
+                        subtitle = "尺寸、颜色池、轮廓、背景图、拖动课程块",
+                        chevron = true,
+                        onClick = onOpenStyle,
                     )
                 }
             }
         }
 
-        // —— 课程块 ——
-        item {
-            MochiListSection(header = "课程块", footer = "上方预览随设置实时变化") {
-                MochiListCard {
-                    CourseBlockPreview(
-                        corner = blockCorner.dp,
-                        gap = blockGap.dp,
-                        alpha = blockAlpha / 100f,
-                        fontScale = fontScale / 100f,
-                        contentStyle = contentStyle,
-                        colorMode = colorMode,
-                    )
-                    MochiListRow("内容样式", subtitle = listOf("精简", "标准", "详细")[contentStyle])
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        MochiSegmentedControl(
-                            selectedIndex = contentStyle,
-                            onSelect = { vm.settings.setContentStyle(it) },
-                            items = persistentListOf("精简", "标准", "详细"),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    MochiListRow("配色", subtitle = listOf("原色", "柔和", "鲜明", "单色")[colorMode])
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        MochiSegmentedControl(
-                            selectedIndex = colorMode,
-                            onSelect = { vm.settings.setColorMode(it) },
-                            items = persistentListOf("原色", "柔和", "鲜明", "单色"),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    MochiListSliderRow(
-                        value = blockCorner.toFloat(),
-                        onValueChange = { vm.settings.setBlockCorner(it.toInt()) },
-                        valueRange = 0f..24f,
-                        steps = 5,
-                        title = "圆角",
-                        valueText = "$blockCorner dp",
-                    )
-                    MochiListSliderRow(
-                        value = blockGap.toFloat(),
-                        onValueChange = { vm.settings.setBlockGap(it.toInt()) },
-                        valueRange = 0f..12f,
-                        steps = 5,
-                        title = "间距",
-                        valueText = "$blockGap dp",
-                    )
-                    MochiListSliderRow(
-                        value = blockAlpha.toFloat(),
-                        onValueChange = { vm.settings.setBlockAlpha(it.toInt()) },
-                        valueRange = 40f..100f,
-                        steps = 5,
-                        title = "浓度",
-                        valueText = "$blockAlpha%",
-                    )
-                    MochiListSliderRow(
-                        value = fontScale.toFloat(),
-                        onValueChange = { vm.settings.setFontScale(it.toInt()) },
-                        valueRange = 80f..130f,
-                        steps = 4,
-                        title = "文字大小",
-                        valueText = "$fontScale%",
-                    )
-                    MochiListRow(
-                        "显示教室",
-                        trailing = { MochiSwitch(checked = showClassroom, onCheckedChange = { vm.settings.setShowClassroom(it) }) },
-                    )
-                    MochiListRow(
-                        "显示教师",
-                        trailing = { MochiSwitch(checked = showTeacher, onCheckedChange = { vm.settings.setShowTeacher(it) }) },
-                    )
-                }
-            }
-        }
-
-        // —— 壁纸 ——
-        item {
-            MochiListSection(header = "壁纸", footer = "纯色只画一层不透明底色，不再叠加光斑或渐染") {
-                MochiListCard {
-                    WallpaperPreview(preset = wallpaper)
-                    MochiListRow("氛围", subtitle = listOf("极光", "暖霞", "冷海", "纯色")[wallpaper])
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        MochiSegmentedControl(
-                            selectedIndex = wallpaper,
-                            onSelect = { vm.settings.setWallpaper(it) },
-                            items = persistentListOf("极光", "暖霞", "冷海", "纯色"),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-        }
 
         // —— 外观 ——
         item {
@@ -681,104 +542,3 @@ private fun openUrl(context: Context, url: String) {
     }
 }
 
-/** 课程块实时预览：直接复用设置里的圆角/间距/浓度/字号/内容/配色，避免「滑了看不出变化」 */
-@Composable
-private fun CourseBlockPreview(
-    corner: androidx.compose.ui.unit.Dp,
-    gap: androidx.compose.ui.unit.Dp,
-    alpha: Float,
-    fontScale: Float,
-    contentStyle: Int,
-    colorMode: Int,
-) {
-    val colors = MochiTheme.colorScheme
-    val raw = colors.primary
-    val tint = if (colorMode == 1) Color(0xFF9AA8C7) else if (colorMode == 3) colors.primary else raw
-    val a = alpha * if (colorMode == 2) 1.25f else if (colorMode == 1) 0.8f else 1f
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        repeat(2) { i ->
-            Box(
-                Modifier
-                    .weight(1f)
-                    .height(62.dp)
-                    .padding(gap)
-                    .clip(RoundedCornerShape(corner))
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                tint.copy(alpha = (0.42f * a).coerceAtMost(1f)),
-                                tint.copy(alpha = (0.26f * a).coerceAtMost(1f)),
-                            ),
-                        ),
-                    )
-                    .border(1.dp, tint.copy(alpha = (0.55f * a).coerceAtMost(1f)), RoundedCornerShape(corner)),
-            ) {
-                Box(Modifier.fillMaxWidth().height(3.dp).background(tint.copy(alpha = a.coerceAtMost(1f))))
-                Column(Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
-                    androidx.compose.material3.Text(
-                        if (i == 0) "高等数学@A301" else "线性代数@B205",
-                        color = colors.onSurface,
-                        fontSize = (10f * fontScale).sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                    )
-                    if (contentStyle > 0) {
-                        androidx.compose.material3.Text(
-                            if (i == 0) "张老师" else "李老师",
-                            color = colors.onSurfaceVariant,
-                            fontSize = (9f * fontScale).sp,
-                            maxLines = 1,
-                        )
-                    }
-                    if (contentStyle == 2) {
-                        androidx.compose.material3.Text(
-                            "第1-16周",
-                            color = colors.onSurfaceVariant.copy(alpha = 0.75f),
-                            fontSize = (8f * fontScale).sp,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** 壁纸预览：和真实壁纸用同样的配色，纯色就是一块绝对单色 */
-@Composable
-private fun WallpaperPreview(preset: Int) {
-    val colors = MochiTheme.colorScheme
-    val base = if (preset == 3) {
-        if (colors.isDark) Color(0xFF0C0E12) else Color.White
-    } else {
-        colors.background
-    }
-    val top = when (preset) {
-        1 -> Color(0xFFFF9F0A)
-        2 -> Color(0xFF0A84FF)
-        3 -> base
-        else -> colors.primary
-    }
-    val bottom = when (preset) {
-        1 -> Color(0xFFFF375F)
-        2 -> Color(0xFF64D2FF)
-        3 -> base
-        else -> colors.tertiary
-    }
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .height(76.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-                if (preset == 3) Brush.verticalGradient(listOf(base, base))
-                else Brush.verticalGradient(listOf(top.copy(alpha = 0.55f), base, bottom.copy(alpha = 0.45f))),
-            ),
-    )
-}

@@ -32,6 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.widget.Toast
+import com.glass.timetable.data.CourseConflicts
 import com.glass.timetable.data.WeekUtils
 import com.glass.timetable.data.entity.Course
 import com.glass.timetable.ui.components.EmptyState
@@ -56,26 +58,7 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
     val cancellations by vm.cancellations.collectAsState()
     val reschedules by vm.reschedules.collectAsState()
     val currentWeek by vm.currentWeek.collectAsState()
-    val cellHeightDp by vm.settings.cellHeight.collectAsState()
-    val blockCornerDp by vm.settings.blockCorner.collectAsState()
-    val blockGapDp by vm.settings.blockGap.collectAsState()
-    val blockAlpha by vm.settings.blockAlpha.collectAsState()
-    val showClassroom by vm.settings.showClassroom.collectAsState()
-    val showTeacher by vm.settings.showTeacher.collectAsState()
-    val showWeekends by vm.settings.showWeekends.collectAsState()
-    val weekStartSunday by vm.settings.weekStartSunday.collectAsState()
-    val showTimeColumn by vm.settings.showTimeColumn.collectAsState()
-    val showGridLines by vm.settings.showGridLines.collectAsState()
-    val fontScale by vm.settings.fontScale.collectAsState()
-    val contentStyle by vm.settings.contentStyle.collectAsState()
-    val colorMode by vm.settings.colorMode.collectAsState()
-    val displayDays = remember(showWeekends, weekStartSunday) {
-        when {
-            !showWeekends -> (1..5).toList()
-            weekStartSunday -> listOf(7, 1, 2, 3, 4, 5, 6)
-            else -> (1..7).toList()
-        }
-    }
+    val style by vm.settings.gridStyle.collectAsState()
 
     val semId = semester?.id ?: 0L
     val start = semester?.startDate ?: 0L
@@ -203,18 +186,24 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                         semesterStart = start,
                         cancellations = cancellations,
                         reschedules = reschedules,
-                        displayDays = displayDays,
-                        cellHeight = cellHeightDp.dp,
-                        blockCorner = blockCornerDp.dp,
-                        blockGap = blockGapDp.dp,
-                        blockAlpha = blockAlpha / 100f,
-                        showTimeColumn = showTimeColumn,
-                        showGridLines = showGridLines,
-                        fontScale = fontScale / 100f,
-                        contentStyle = contentStyle,
-                        colorMode = colorMode,
-                        showClassroom = showClassroom,
-                        showTeacher = showTeacher,
+                        style = style,
+                        isDark = MochiTheme.colorScheme.isDark,
+                        onCourseMoved = { course, wd, from, to, adjusted ->
+                            val moved = course.copy(weekday = wd, startPeriod = from, endPeriod = to)
+                            val conflicts = CourseConflicts.find(moved, courses, totalWeeks)
+                            if (conflicts.isNotEmpty()) {
+                                Toast.makeText(
+                                    context,
+                                    "已移动，但与「${conflicts.first().name}」时段重叠",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                            if (adjusted) {
+                                vm.setReschedule(course, shownWeek, wd, from, to, course.classroom)
+                            } else {
+                                vm.upsertCourse(moved)
+                            }
+                        },
                         onCellClick = { wd, p ->
                             editing = Course(
                                 semesterId = semId,
@@ -310,7 +299,7 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
             }
             item {
                 Text(
-                    "点击空白格添加课程，点击卡片编辑 · 共 ${courses.size} 条排课",
+                    "点击空白格添加，点击卡片编辑，长按卡片可拖动 / 上下拉伸调整时间 · 共 ${courses.size} 条排课",
                     Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     color = MochiTheme.colorScheme.onSurfaceVariant,
                 )

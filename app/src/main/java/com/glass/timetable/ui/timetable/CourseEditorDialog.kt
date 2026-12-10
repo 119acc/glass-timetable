@@ -1,6 +1,10 @@
 package com.glass.timetable.ui.timetable
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,11 +21,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
-import com.glass.timetable.data.CourseColors
 import com.glass.timetable.data.CourseConflicts
+import com.glass.timetable.data.GridStyle
 import com.glass.timetable.data.entity.Course
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -79,7 +86,6 @@ fun CourseEditorDialog(
             onSave(
                 draft.copy(
                     endPeriod = draft.endPeriod.coerceAtLeast(draft.startPeriod),
-                    color = if (draft.color != 0) draft.color else CourseColors.autoFor(draft.name.trim()),
                 )
             )
         },
@@ -108,6 +114,9 @@ fun CourseEditorDialog(
 
         FieldLabel("上课地点")
         MochiTextField(draft.classroom, { draft = draft.copy(classroom = it) }, placeholder = "例如：教1-201")
+
+        FieldLabel("课程颜色")
+        CourseColorPicker(draft) { draft = it }
 
         FieldLabel("星期")
         MochiSegmentedControl(
@@ -198,27 +207,65 @@ fun CourseEditorDialog(
         FieldLabel("备注")
         MochiTextField(draft.note, { draft = draft.copy(note = it) }, placeholder = "选填", singleLine = false)
 
-        FieldLabel("课程颜色")
+        }
+    }
+}
+
+@Composable
+private fun CourseColorPicker(draft: Course, onChange: (Course) -> Unit) {
+    val isDark = MochiTheme.colorScheme.isDark
+    val tones = GridStyle.DefaultPalette
+    // 颜色池：点一下就是「这组颜色」，之后在个性化里改池子，这门课会跟着变
+    tones.chunked(6).forEachIndexed { rowIdx, row ->
         Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth().padding(vertical = 3.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            MochiColorWell(
-                color = Color(if (draft.color != 0) draft.color else CourseColors.autoFor(draft.name)),
-                onColorChange = { draft = draft.copy(color = it.toArgb()) },
-                title = "课程颜色",
-                supportsAlpha = false,
-                size = 34.dp,
-            )
-            Text(
-                if (draft.color == 0) "自动配色（按课程名）" else "已自定义",
-                color = MochiTheme.colorScheme.onSurfaceVariant,
-            )
-            if (draft.color != 0) {
-                MochiButton(onClick = { draft = draft.copy(color = 0) }) { Text("自动") }
+            row.forEachIndexed { i, tone ->
+                val index = rowIdx * 6 + i
+                val selected = draft.colorIndex == index && draft.color == 0
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color(if (isDark) tone.dark else tone.light))
+                        .then(
+                            if (selected) Modifier.border(2.dp, MochiTheme.colorScheme.primary, CircleShape)
+                            else Modifier,
+                        )
+                        .clickable { onChange(draft.copy(colorIndex = index, color = 0)) },
+                )
             }
         }
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        val current = when {
+            draft.color != 0 -> draft.color
+            draft.colorIndex >= 0 -> tones.getOrElse(draft.colorIndex) { tones.first() }
+                .let { if (isDark) it.dark else it.light }.toInt()
+            else -> tones.first().let { if (isDark) it.dark else it.light }.toInt()
+        }
+        MochiColorWell(
+            color = Color(current),
+            onColorChange = { onChange(draft.copy(color = it.toArgb(), colorIndex = -1)) },
+            title = "自定义颜色",
+            supportsAlpha = false,
+            size = 34.dp,
+        )
+        Text(
+            when {
+                draft.color != 0 -> "已自定义"
+                draft.colorIndex >= 0 -> "颜色池 · 第 ${draft.colorIndex + 1} 组"
+                else -> "自动配色（按课程名）"
+            },
+            color = MochiTheme.colorScheme.onSurfaceVariant,
+        )
+        if (draft.color != 0 || draft.colorIndex >= 0) {
+            MochiButton(onClick = { onChange(draft.copy(color = 0, colorIndex = -1)) }) { Text("自动") }
         }
     }
 }

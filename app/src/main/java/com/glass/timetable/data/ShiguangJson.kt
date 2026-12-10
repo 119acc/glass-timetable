@@ -69,11 +69,8 @@ object ShiguangJson {
                 return@forEach
             }
             val fields = weeksToFields(dto.weeks, fallbackTotalWeeks)
-            val color = if (dto.color in CourseColors.palette.indices) {
-                CourseColors.palette[dto.color].toInt()
-            } else {
-                CourseColors.autoFor(dto.name.trim())
-            }
+            // 拾光的 color 本来就是颜色池下标，直接落到 colorIndex，颜色池换色时能一起变
+            val paletteIndex = dto.color.takeIf { it in GridStyle.DefaultPalette.indices } ?: -1
             courses += Course(
                 semesterId = semesterId,
                 name = dto.name.trim(),
@@ -87,7 +84,7 @@ object ShiguangJson {
                 weekParity = fields.parity,
                 extraWeeks = fields.extras,
                 note = dto.note,
-                color = color,
+                colorIndex = paletteIndex,
             )
         }
         return CourseImportResult(courses, skipped)
@@ -116,7 +113,7 @@ object ShiguangJson {
                     day = c.weekday,
                     startSection = c.startPeriod,
                     endSection = c.endPeriod,
-                    color = CourseColors.palette.indexOfFirst { it.toInt() == c.color }.coerceAtLeast(0),
+                    color = if (c.colorIndex >= 0) c.colorIndex else CourseColors.autoIndexFor(c.name),
                     weeks = (1..maxWeek).filter { c.occursInWeek(it) },
                     note = c.note,
                 )
