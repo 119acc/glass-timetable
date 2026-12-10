@@ -188,7 +188,7 @@ private fun SettingsScreen(
         item {
             MochiListSection(
                 header = "外观",
-                footer = "主题色管按钮、选中态、滑杆这些强调色；玻璃强度和动态效果作用于整个 App。",
+                footer = "主题色决定按钮、选中态、滑杆的强调色，也决定背景的基调；液态玻璃与动态效果作用于整个 App。",
             ) {
                 GlassListCard {
                     MochiListRow("主题色", value = ThemePalette.nameAt(themeIndex))
@@ -210,13 +210,15 @@ private fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    StyleSliderRow(
-                        title = "玻璃强度",
-                        value = glassStrength.toFloat(),
-                        valueRange = 0f..3f,
-                        steps = 2,
-                        valueText = listOf("关闭", "低", "中", "高")[glassStrength.coerceIn(0, 3)],
-                        onValueChange = { vm.settings.setGlassStrength(it.toInt()) },
+                    MochiListRow(
+                        "液态玻璃",
+                        subtitle = if (glassStrength > 0) "卡片、课程块实时采样背景" else "已关闭：卡片用磨砂实底，最省电",
+                        trailing = {
+                            MochiSwitch(
+                                checked = glassStrength > 0,
+                                onCheckedChange = { vm.settings.setGlassStrength(if (it) 2 else 0) },
+                            )
+                        },
                     )
                     MochiListRow(
                         "减少动态效果",

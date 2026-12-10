@@ -13,10 +13,6 @@ data class CourseImportResult(
  */
 object AcademicParser {
 
-    private val palette = listOf(
-        0xFFE57373, 0xFF81C784, 0xFF64B5F6, 0xFFFFB74D, 0xFFBA68C8, 0xFF4DD0E1,
-    )
-
     fun parse(text: String, semesterId: Long): CourseImportResult {
         val rows = extractRows(text)
         if (rows.isEmpty()) return CourseImportResult(emptyList(), 0)
@@ -36,7 +32,6 @@ object AcademicParser {
         val parityColumn = if (header != null) column(header, parityHeaders) else 8
 
         val parsed = mutableListOf<Course>()
-        val colorByName = HashMap<String, Int>()
         var skippedRows = 0
         for (index in (headerIndex + 1).coerceAtLeast(0) until rows.size) {
             val row = rows[index]
@@ -66,9 +61,10 @@ object AcademicParser {
                 continue
             }
 
-            val color = colorByName.getOrPut(name) {
-                palette[colorByName.size % palette.size].toInt()
-            }
+            // 这里不再写死颜色：以前按 6 个高饱和 ARGB 循环上色，颜色是「绝对色」，
+            // 会把课程表自己的配色池整个绕过去（改配色池对这些课毫无作用）。
+            // 留 colorIndex = -1，交给 CourseColors.assignPalette 按课程名分配，
+            // 同名课共用一色、不同课尽量不撞色，且跟着配色池走。
             parsed += Course(
                 semesterId = semesterId,
                 name = name,
@@ -80,7 +76,6 @@ object AcademicParser {
                 weekStart = weekStart,
                 weekEnd = weekEnd,
                 weekParity = parseParity(row.cell(parityColumn)),
-                color = color,
             )
         }
         return CourseImportResult(parsed, skippedRows)

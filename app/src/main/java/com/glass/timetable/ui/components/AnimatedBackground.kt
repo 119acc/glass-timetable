@@ -39,23 +39,22 @@ import ui.feice.mochi.anim.LocalMochiReduceMotion
 import ui.feice.mochi.theme.MochiTheme
 
 /**
- * 全屏壁纸：**整个应用只有这一处画背景**。
+ * 全屏背景：**整个应用只有这一处画背景**。
  *
- * 优先级：自定义背景图片 > 氛围预设。图片只在后台解码一次（降采样到 1600px），
- * 绘制时用 center-crop 铺满，再压一层可调的柔光膜保证前景文字可读——
- * 这是拾光「壁纸 + 遮罩」的做法，比实时模糊便宜得多。
+ * 只有两种形态，不再有「氛围预设」这一层（原来那四套写死的橙/蓝/紫配色会和主题色打架）：
+ * - 没选图：由**主题色**生成的两团柔光 + 一团高对比亮斑，换主题色整块背景跟着换。
+ * - 选了图：center-crop 铺满，再压一层按明暗自动算的遮罩，保证前景文字可读。
+ *
+ * 光斑只在「没有玻璃」时缓慢漂移：这层是玻璃的 backdrop 采样源，它一动就要重录整窗。
  */
 @Composable
 fun AnimatedBackground(
     modifier: Modifier = Modifier,
-    preset: Int = 0,
     imagePath: String? = null,
-    dim: Int = 18,
 ) {
     val colors = MochiTheme.colorScheme
     val reduceMotion = LocalMochiReduceMotion.current
     val lifecycle = LocalLifecycleOwner.current
-    val flat = preset == 3 || reduceMotion == true
 
     val image by produceState<ImageBitmap?>(initialValue = null, imagePath) {
         value = if (imagePath.isNullOrBlank()) {
@@ -65,32 +64,16 @@ fun AnimatedBackground(
         }
     }
 
-    // 纯色模式用绝对纯的白/黑，不掺主题色的灰；其余预设用主题背景打底
-    val base = if (preset == 3) {
-        if (colors.isDark) Color(0xFF0C0E12) else Color.White
-    } else {
-        colors.background
-    }
-
-    val primary = when (preset) {
-        1 -> Color(0xFFFF9F0A)
-        2 -> Color(0xFF0A84FF)
-        else -> colors.primary
-    }
-    val secondary = when (preset) {
-        1 -> Color(0xFFFF375F)
-        2 -> Color(0xFF64D2FF)
-        else -> colors.tertiary
-    }
+    val base = colors.background
+    val primary = colors.primary
+    val secondary = colors.tertiary
 
     // 只有「没有玻璃」时才让背景漂移。
-    // 这层是玻璃的 backdrop 采样源，它每动一次就要重录一遍整窗背景；
-    // 开着玻璃还让它动，等于每秒十几次全窗截图 —— 切页卡顿、转场时卡片上一片糊，
-    // 都是这么来的。关掉玻璃（低端机档位）没东西采样，动画才是免费的。
+    // 开着玻璃还让它动，等于每秒十几次全窗截图 —— 切页卡顿、转场时卡片上一片糊都是这么来的。
     val animate = LocalGlassStrength.current <= 0
     var t by remember { mutableFloatStateOf(0.5f) }
-    LaunchedEffect(flat, lifecycle, image, animate) {
-        if (flat || image != null || !animate) {
+    LaunchedEffect(lifecycle, image, animate) {
+        if (image != null || !animate || reduceMotion == true) {
             t = 0.5f
             return@LaunchedEffect
         }
@@ -98,9 +81,8 @@ fun AnimatedBackground(
             while (isActive) {
                 val phase = (SystemClock.uptimeMillis() % 22_000L) / 22_000f
                 t = if (phase < 0.5f) phase * 2f else (1f - phase) * 2f
-                // 200ms 一帧（约 5fps）。这层是玻璃的 backdrop 采样源，每更新一次
-                // 就要重录一遍整窗背景；22 秒才漂一个来回的极慢变化，5fps 肉眼无感，
-                // 但整窗重录的次数直接降到原来的三分之一，切页和滑动明显顺。
+                // 200ms 一帧（约 5fps）。22 秒才漂一个来回的极慢变化，5fps 肉眼无感，
+                // 但整窗重录的次数直接降到原来的三分之一。
                 delay(200L)
             }
         }
@@ -126,9 +108,10 @@ fun AnimatedBackground(
                 dstSize = IntSize(w, h),
             )
             // 柔光膜：浅色图配白膜、深色图配黑膜，中间再叠一道上下渐深，
-            // 保证大标题、卡片文字和底部标签栏在任何照片上都能读（拾光的壁纸遮罩思路）
+            // 保证标题、卡片文字和底部标签栏在任何照片上都能读（拾光的壁纸遮罩思路）。
+            // 不再让用户拖压暗滑杆 —— 那个值大多数时候看不出来，直接按明暗给一个够用的固定值。
             val scrim = if (colors.isDark) Color.Black else Color.White
-            val veil = (0.20f + (dim / 100f) * 0.55f).coerceIn(0f, 0.8f)
+            val veil = if (colors.isDark) 0.34f else 0.42f
             drawRect(color = scrim.copy(alpha = veil))
             drawRect(
                 brush = Brush.verticalGradient(
@@ -142,8 +125,6 @@ fun AnimatedBackground(
             )
             return@Canvas
         }
-
-        if (flat) return@Canvas
 
         val glowScale = if (colors.isDark) 0.42f else 1f
         fun glow(color: Color, sizeDp: Float, nx: Float, ny: Float, scale: Float = 1f) {

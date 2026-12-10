@@ -25,6 +25,7 @@ import com.glass.timetable.ui.timetable.TimetableScreen
 import com.glass.timetable.ui.today.TodayScreen
 import com.glass.timetable.viewmodel.TimetableViewModel
 import kotlinx.collections.immutable.persistentListOf
+import ui.feice.mochi.anim.MochiSprings
 import ui.feice.mochi.basic.MochiTabItem
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
@@ -47,20 +48,16 @@ fun GlassTimetableApp() {
     GlassTimetableTheme(vm) {
         ProvideMochiOverscroll {
             val nav = rememberMochiNavigator("home")
-            val wallpaper by vm.settings.wallpaper.collectAsState()
             val wallpaperImage by vm.settings.wallpaperImage.collectAsState()
-            val wallpaperDim by vm.settings.wallpaperDim.collectAsState()
-            // 全应用唯一的 backdrop：只录制壁纸层。页面里的玻璃卡片/课程块/浮层
+            // 全应用唯一的 backdrop：只录制背景层。页面里的玻璃卡片/课程块/浮层
             // 都通过 LocalMochiBackdrop 采样它，玻璃里才有真正被折射的背景内容。
-            // 只录壁纸而不录页面内容，是为了避免「课程块折射自己」的递归和整页重录。
+            // 只录背景而不录页面内容，是为了避免「课程块折射自己」的递归和整页重录。
             val backdrop = rememberMochiBackdrop(MochiTheme.colorScheme.background)
             Box(Modifier.fillMaxSize()) {
-                // 壁纸只负责被看见 + 作为玻璃的采样源，不再被任何页面级 backdrop 重复录制。
+                // 背景只负责被看见 + 作为玻璃的采样源，不再被任何页面级 backdrop 重复录制。
                 AnimatedBackground(
                     Modifier.fillMaxSize().mochiBackdropSource(backdrop),
-                    preset = wallpaper,
                     imagePath = wallpaperImage,
-                    dim = wallpaperDim,
                 )
                 // 导航器一进入转场就挂起玻璃：卡片改磨砂实底，避免采样坐标错位拖出糊影
                 val transitioning = nav.isTransitioning
@@ -79,9 +76,18 @@ fun GlassTimetableApp() {
                         nav,
                         Modifier.fillMaxSize(),
                         windowGlass = false,
-                        // 侧推页底下默认会铺一层不透明 groupedBackground，把壁纸盖住。
+                        // 侧推页底下默认会铺一层不透明 groupedBackground，把背景盖住。
                         // 全应用只允许 AnimatedBackground 一处画底，这里必须透明。
                         spec = ui.feice.mochi.navigation.MochiNavDefaults.spec(
+                            // 默认 push 是 0.42s 的 Page 弹簧、open/close 是 300ms：
+                            // 点一下设置要等近半秒才落位，用起来「慢吞吞」。
+                            // 这里整体收到 200~220ms —— 位移短了，观感反而更跟手。
+                            push = MochiSprings.smooth(210, visibilityThreshold = 0.0005f),
+                            open = MochiSprings.smooth(220, visibilityThreshold = 0.0005f),
+                            close = MochiSprings.smooth(190, visibilityThreshold = 0.0005f),
+                            cancel = MochiSprings.smooth(200, visibilityThreshold = 0.0005f),
+                            openMove = MochiSprings.snappy(220, visibilityThreshold = 0.0005f),
+                            closeMove = MochiSprings.snappy(200, visibilityThreshold = 0.0005f),
                             pushBackdrop = Color.Transparent,
                         ),
                     ) { route ->

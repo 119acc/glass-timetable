@@ -61,6 +61,13 @@ object ShiguangJson {
     fun toCourses(file: ShiguangFile, semesterId: Long, fallbackTotalWeeks: Int = 20): CourseImportResult {
         val courses = mutableListOf<Course>()
         var skipped = 0
+        // 拾光适配脚本里的 color 大多恒为 0（学校和通用脚本都不填），
+        // 以前直接把它当 colorIndex 用，结果导进来几十门课全挤在 0 号色上 ——
+        // 整张课表只有一种配色，看着像没上色。
+        // 现在只有文件里「确实存在多种颜色」时才采信，否则留 -1 交给
+        // CourseColors.assignPalette 按课程名分配。
+        val sourceColors = file.courses.map { it.color }.filter { it in GridStyle.DefaultPalette.indices }
+        val trustSourceColor = sourceColors.distinct().size >= 2
         file.courses.forEach { dto ->
             if (dto.name.isBlank() || dto.day !in 1..7 ||
                 dto.startSection < 1 || dto.endSection < dto.startSection
@@ -70,7 +77,11 @@ object ShiguangJson {
             }
             val fields = weeksToFields(dto.weeks, fallbackTotalWeeks)
             // 拾光的 color 本来就是颜色池下标，直接落到 colorIndex，颜色池换色时能一起变
-            val paletteIndex = dto.color.takeIf { it in GridStyle.DefaultPalette.indices } ?: -1
+            val paletteIndex = if (trustSourceColor) {
+                dto.color.takeIf { it in GridStyle.DefaultPalette.indices } ?: -1
+            } else {
+                -1
+            }
             courses += Course(
                 semesterId = semesterId,
                 name = dto.name.trim(),

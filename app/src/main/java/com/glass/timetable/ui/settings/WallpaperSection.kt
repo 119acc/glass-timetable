@@ -21,13 +21,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.glass.timetable.ui.components.GlassListCard
-import com.glass.timetable.ui.components.StyleSliderRow
 import com.glass.timetable.viewmodel.TimetableViewModel
-import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
@@ -37,19 +34,18 @@ import java.io.FileOutputStream
 import kotlin.math.max
 
 /**
- * 「背景」分组。
+ * 「背景」分组：只有一件事 —— 换不换图。
  *
- * 背景是**全局**的一层：课表、设置、各页卡片、弹窗里的玻璃采样的都是同一张壁纸。
- * 所以它不放在「课程表外观」里（那里只管课表本身怎么排、块长什么样），
- * 而是和主题色、玻璃强度一起归到外观层，避免出现「改了背景只有课表变、别的页没变」的误解。
+ * 原来这里还有「氛围预设」（极光/暖霞/冷海/纯色）和「背景压暗」滑杆，
+ * 前者是四套写死的配色，和「主题色」互相打架（选暖霞 + 翠绿主题 = 一坨脏橙绿）；
+ * 后者在多数照片上看不出差别。两样都删了：
+ * 不选图时背景直接由主题色生成，选图时按明暗自动压一层遮罩，够用且不会互相矛盾。
  */
 @Composable
 fun WallpaperSection(vm: TimetableViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val wallpaper by vm.settings.wallpaper.collectAsState()
     val image by vm.settings.wallpaperImage.collectAsState()
-    val dim by vm.settings.wallpaperDim.collectAsState()
     val hasImage = !image.isNullOrBlank()
 
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -66,13 +62,13 @@ fun WallpaperSection(vm: TimetableViewModel) {
 
     MochiListSection(
         header = "背景",
-        footer = "背景作用于整个 App：课表、设置页、弹窗里的玻璃采样的都是这一层。选图优先于氛围预设。",
+        footer = "背景作用于整个 App：课表、设置页、弹窗里的玻璃采样的都是这一层。不选图时由主题色生成，换主题色会一起变。",
     ) {
         GlassListCard {
             MochiListRow(
-                "自定义背景图",
-                value = if (hasImage) "已设置" else "未设置",
-                subtitle = if (hasImage) "已铺满全屏，可调压暗保证文字可读" else "从相册选一张图，自动居中裁切铺满",
+                "背景图片",
+                value = if (hasImage) "已设置" else "跟随主题色",
+                subtitle = if (hasImage) "铺满全屏，按明暗自动压一层遮罩保证文字可读" else "从相册选一张图，自动居中裁切铺满",
             )
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
                 Text(
@@ -97,28 +93,6 @@ fun WallpaperSection(vm: TimetableViewModel) {
                     )
                 }
             }
-            if (!hasImage) {
-                MochiListRow(
-                    "氛围预设",
-                    subtitle = listOf("极光", "暖霞", "冷海", "纯色")[wallpaper.coerceIn(0, 3)],
-                )
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    MochiSegmentedControl(
-                        selectedIndex = wallpaper.coerceIn(0, 3),
-                        onSelect = { vm.settings.setWallpaper(it) },
-                        items = persistentListOf("极光", "暖霞", "冷海", "纯色"),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-            StyleSliderRow(
-                title = "背景压暗",
-                value = dim.toFloat(),
-                valueRange = 0f..70f,
-                steps = 6,
-                valueText = "$dim%",
-                onValueChange = { vm.settings.setWallpaperDim(it.toInt()) },
-            )
         }
     }
 }

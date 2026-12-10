@@ -1,5 +1,6 @@
 package com.glass.timetable.ui.timetable
 
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,9 +47,16 @@ import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.glass.MochiGlassSurface
 import ui.feice.mochi.icons.MochiIonicon
-import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
+import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.theme.MochiGlass
 import ui.feice.mochi.theme.MochiTheme
+
+/** 周切换的滚动弹簧：默认的 pager 动画偏软，翻一周要 400ms 才停稳。 */
+private val WeekScrollSpec = spring<Float>(
+    dampingRatio = 0.92f,
+    stiffness = 900f,
+    visibilityThreshold = 0.5f,
+)
 
 @Composable
 fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
@@ -84,11 +92,12 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
     var rescheduleCourse by remember { mutableStateOf<Course?>(null) }
     var rescheduleVisible by remember { mutableStateOf(false) }
 
-    MochiLazyLargeTitleScaffold(
+    MochiLazyCompactTitleScaffold(
         background = Color.Transparent,
+        // 紧凑标题栏：原来的一整块大标题（约 90dp）把课表往下压了快一格，
+        // 而「这是课表」这件事标签栏第一项已经写着了，标题只保留一行 inline 小字 + 两个操作。
         title = "课表",
-        subtitle = semester?.name,
-        contentSpacing = 10.dp,
+        contentSpacing = 8.dp,
         actions = {
             MochiIconButton(
                 enabled = semester != null && courses.isNotEmpty(),
@@ -102,71 +111,28 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
         },
     ) {
         item {
-            // 周切换收进一颗主题色玻璃胶囊：左右箭头不再各自一个大圆，和标题区、课表网格保持同一条中轴。
-            val weekGlass = MochiGlass(
-                tint = MochiTheme.colorScheme.primary.copy(alpha = 0.12f),
-                adaptive = false,
-                fallback = MochiTheme.colorScheme.surface.copy(alpha = 0.80f),
-            )
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
-                MochiGlassSurface(
-                    // MochiGlassSurface 的内容按 matchParentSize 摆放，自身不会被子项撑开，必须给明确尺寸。
-                    modifier = Modifier.align(Alignment.Center).width(168.dp).height(44.dp),
-                    cornerRadius = 22.dp,
-                    material = weekGlass,
-                ) {
-                    Row(
-                        Modifier.height(44.dp).padding(horizontal = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        MochiIconButton(
-                            onClick = {
-                                scope.launch {
-                                    pagerState.animateScrollToPage((shownWeek - 2).coerceAtLeast(0))
-                                }
-                            },
-                            style = MochiButtonStyle.Text,
-                            size = 40.dp,
-                        ) {
-                            MochiIonicon("chevron-back", tint = MochiTheme.colorScheme.primary)
-                        }
-                        Text(
-                            "第 $shownWeek 周",
-                            Modifier.widthIn(min = 72.dp),
-                            color = MochiTheme.colorScheme.onSurface,
-                            style = TextStyle(
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center,
-                            ),
+            WeekSwitcher(
+                shownWeek = shownWeek,
+                currentWeek = currentWeek,
+                totalWeeks = totalWeeks,
+                offsetFraction = { pagerState.currentPageOffsetFraction },
+                onPrev = {
+                    scope.launch { pagerState.animateScrollToPage((shownWeek - 2).coerceAtLeast(0), animationSpec = WeekScrollSpec) }
+                },
+                onNext = {
+                    scope.launch {
+                        pagerState.animateScrollToPage(
+                            shownWeek.coerceAtMost(totalWeeks - 1),
+                            animationSpec = WeekScrollSpec,
                         )
-                        MochiIconButton(
-                            onClick = {
-                                scope.launch {
-                                    pagerState.animateScrollToPage(shownWeek.coerceAtMost(totalWeeks - 1))
-                                }
-                            },
-                            style = MochiButtonStyle.Text,
-                            size = 40.dp,
-                        ) {
-                            MochiIonicon("chevron-forward", tint = MochiTheme.colorScheme.primary)
-                        }
                     }
-                }
-                if (shownWeek != currentWeek) {
-                    MochiButton(
-                        onClick = {
-                            scope.launch {
-                                pagerState.animateScrollToPage((currentWeek - 1).coerceAtLeast(0))
-                            }
-                        },
-                        style = MochiButtonStyle.Text,
-                        modifier = Modifier.align(Alignment.CenterEnd),
-                    ) {
-                        Text("本周", color = MochiTheme.colorScheme.primary)
+                },
+                onToday = {
+                    scope.launch {
+                        pagerState.animateScrollToPage((currentWeek - 1).coerceAtLeast(0), animationSpec = WeekScrollSpec)
                     }
-                }
-            }
+                },
+            )
         }
 
         if (semester == null) {

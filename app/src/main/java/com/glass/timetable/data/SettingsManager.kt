@@ -46,17 +46,9 @@ class SettingsManager(context: Context) {
     private val _gridStyle = MutableStateFlow(loadGridStyle())
     val gridStyle: StateFlow<GridStyle> = _gridStyle.asStateFlow()
 
-    /** 壁纸预设：0=极光(默认) 1=暖霞 2=冷海 3=纯色 */
-    private val _wallpaper = MutableStateFlow(prefs.getInt(KEY_WALLPAPER, 0))
-    val wallpaper: StateFlow<Int> = _wallpaper.asStateFlow()
-
-    /** 自定义背景图片路径（存于 filesDir，null 表示用预设氛围） */
+    /** 自定义背景图片路径（存于 filesDir，null 表示背景由主题色生成） */
     private val _wallpaperImage = MutableStateFlow(prefs.getString(KEY_WALLPAPER_IMAGE, null))
     val wallpaperImage: StateFlow<String?> = _wallpaperImage.asStateFlow()
-
-    /** 背景图压暗程度，0..70 %，保证前景文字可读 */
-    private val _wallpaperDim = MutableStateFlow(prefs.getInt(KEY_WALLPAPER_DIM, 25))
-    val wallpaperDim: StateFlow<Int> = _wallpaperDim.asStateFlow()
 
     fun setTheme(index: Int) = set(KEY_THEME, index) { _themeIndex.value = it }
     fun setThemeMode(mode: Int) = set(KEY_THEME_MODE, mode.coerceIn(0, 2)) { _themeMode.value = it }
@@ -65,9 +57,6 @@ class SettingsManager(context: Context) {
     fun setRemindersEnabled(v: Boolean) = set(KEY_REMINDERS, v) { _remindersEnabled.value = it }
     fun setReduceMotion(v: Boolean) = set(KEY_REDUCE_MOTION, v) { _reduceMotion.value = it }
     fun markSeeded() = set(KEY_SEEDED, true) { _seeded.value = it }
-    fun setWallpaper(v: Int) = set(KEY_WALLPAPER, v.coerceIn(0, 3)) { _wallpaper.value = it }
-    fun setWallpaperDim(v: Int) = set(KEY_WALLPAPER_DIM, v.coerceIn(0, 70)) { _wallpaperDim.value = it }
-
     fun setWallpaperImage(path: String?) = set(KEY_WALLPAPER_IMAGE, path) { _wallpaperImage.value = it }
 
     /** 所有个性化改动的唯一入口：transform 返回新样式，整份落盘。 */
@@ -138,8 +127,6 @@ class SettingsManager(context: Context) {
         private const val KEY_REDUCE_MOTION = "reduce_motion"
         private const val KEY_SEEDED = "seeded_v1"
         private const val KEY_GRID_STYLE = "grid_style_json"
-        private const val KEY_WALLPAPER = "wallpaper_preset"
         private const val KEY_WALLPAPER_IMAGE = "wallpaper_image_path"
-        private const val KEY_WALLPAPER_DIM = "wallpaper_dim"
     }
 }

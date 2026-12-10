@@ -113,8 +113,11 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
                         trailing = { MochiSwitch(checked = style.showDate, onCheckedChange = { v -> update { it.copy(showDate = v) } }) })
                     MochiListRow("显示时间列", subtitle = "左侧节次号与上下课时间",
                         trailing = { MochiSwitch(checked = style.timeColumn, onCheckedChange = { v -> update { it.copy(timeColumn = v) } }) })
-                    MochiListRow("时间列显示上下课时间", subtitle = "关掉只留节次号",
-                        trailing = { MochiSwitch(checked = style.sectionTime, onCheckedChange = { v -> update { it.copy(sectionTime = v) } }) })
+                    // 依赖项：时间列关掉时，「时间列里显示上下课时间」这条根本不起作用，直接不显示
+                    if (style.timeColumn) {
+                        MochiListRow("时间列显示上下课时间", subtitle = "关掉只留节次号",
+                            trailing = { MochiSwitch(checked = style.sectionTime, onCheckedChange = { v -> update { it.copy(sectionTime = v) } }) })
+                    }
                     MochiListRow("显示网格线",
                         trailing = { MochiSwitch(checked = style.gridLines, onCheckedChange = { v -> update { it.copy(gridLines = v) } }) })
                     MochiListRow("页面文字颜色", subtitle = if (style.pageTextColor == null) "跟随主题" else "已自定义")
@@ -260,10 +263,13 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
                         "显示教师",
                         trailing = { MochiSwitch(checked = style.showTeacher, onCheckedChange = { v -> update { it.copy(showTeacher = v) } }) },
                     )
-                    MochiListRow(
-                        "去掉教室前的 @",
-                        trailing = { MochiSwitch(checked = style.removeAt, onCheckedChange = { v -> update { it.copy(removeAt = v) } }) },
-                    )
+                    // 同上：教室不显示时，「去掉教室前的 @」没有意义
+                    if (style.showClassroom) {
+                        MochiListRow(
+                            "去掉教室前的 @",
+                            trailing = { MochiSwitch(checked = style.removeAt, onCheckedChange = { v -> update { it.copy(removeAt = v) } }) },
+                        )
+                    }
                 }
             }
         }
