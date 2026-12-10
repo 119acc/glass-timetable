@@ -74,7 +74,11 @@ fun TodayScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
         },
     ) {
         item {
-            MochiListSection(header = "今日课程", footer = "共 ${todayCourses.size} 节") {
+            MochiListSection(
+                header = "今日课程",
+                // 空状态已经把「没有课」说清楚了，再挂一个「共 0 节」只会显得重复
+                footer = if (todayCourses.isEmpty()) null else "共 ${todayCourses.size} 节",
+            ) {
                 MochiListCard {
                     if (todayCourses.isEmpty()) {
                         MochiListRow("今天没有课，享受空闲时光吧 ☕")

@@ -87,7 +87,12 @@ fun StatsScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenGrades
             ) {
                 StatCard(Modifier.weight(1f), "课程门数", "${courses.distinctBy { it.name }.size}", "library", MochiTheme.colorScheme.secondary)
                 StatCard(Modifier.weight(1f), "作业完成", "$doneHw/${homework.size}", "checkmark-circle", MochiTheme.colorScheme.primary)
-                StatCard(Modifier.weight(1f), "近期考试", "$upcomingExams", "alert", MochiTheme.colorScheme.error)
+                // 没有考试时不要用红色警报色：红色只留给真正有临近考试的情况
+                if (upcomingExams > 0) {
+                    StatCard(Modifier.weight(1f), "近期考试", "$upcomingExams", "alert", MochiTheme.colorScheme.error)
+                } else {
+                    StatCard(Modifier.weight(1f), "近期考试", "0", "calendar", MochiTheme.colorScheme.tertiary)
+                }
             }
         }
 
@@ -179,15 +184,23 @@ private fun StatCard(modifier: Modifier, label: String, value: String, icon: Str
 @Composable
 private fun WeekdayBars(counts: List<Int>) {
     val color = MochiTheme.colorScheme.primary
-    Canvas(Modifier.fillMaxWidth().height(120.dp)) {
+    val lineColor = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f)
+    Canvas(Modifier.fillMaxWidth().height(128.dp)) {
         val max = (counts.maxOrNull() ?: 0).coerceAtLeast(1)
         val slot = size.width / 7f
-        val barW = slot * 0.5f
+        val barW = slot * 0.30f
+        val top = 10f
+        val bottom = size.height - 6f
+        // 三条参考线：没有参考线的柱状图像一根孤零零的棍子，读不出量级
+        for (i in 0..2) {
+            val y = top + (bottom - top) * i / 2f
+            drawLine(lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+        }
         counts.forEachIndexed { i, c ->
-            val h = (c.toFloat() / max) * (size.height - 12f)
+            val h = if (c == 0) 3f else (c.toFloat() / max) * (bottom - top)
             drawRoundRect(
-                color = color.copy(alpha = 0.75f),
-                topLeft = Offset(slot * i + (slot - barW) / 2f, size.height - h),
+                color = if (c == 0) lineColor else color.copy(alpha = 0.78f),
+                topLeft = Offset(slot * i + (slot - barW) / 2f, bottom - h),
                 size = Size(barW, h),
                 cornerRadius = CornerRadius(6f, 6f),
             )
