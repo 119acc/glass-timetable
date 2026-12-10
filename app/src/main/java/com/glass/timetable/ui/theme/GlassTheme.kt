@@ -68,7 +68,10 @@ fun GlassTimetableTheme(
     )
     val materials = mochiGlassMaterials(glass = glass).copy(bar = barGlass)
 
-    CompositionLocalProvider(LocalMochiReduceMotion provides reduceMotion) {
+    CompositionLocalProvider(
+        LocalMochiReduceMotion provides reduceMotion,
+        LocalGlassStrength provides glassStrength,
+    ) {
         MochiTheme(colors = colors, materials = materials) {
             content()
         }

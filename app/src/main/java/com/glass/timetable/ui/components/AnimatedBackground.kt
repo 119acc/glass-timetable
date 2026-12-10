@@ -140,8 +140,20 @@ fun AnimatedBackground(
         fun glow(color: Color, sizeDp: Float, nx: Float, ny: Float, scale: Float = 1f) {
             val radius = sizeDp.dp.toPx() * scale
             val center = Offset(nx * size.width, ny * size.height)
+            // 三段落色：0–55% 保持近乎实色，之后才柔化。
+            // 只用「实色 → 全透明」两段时，整块背景是极平滑的渐变，
+            // 玻璃采样后还是同一片色，看起来就跟没有玻璃一样。
             drawCircle(
-                brush = Brush.radialGradient(listOf(color, color.copy(alpha = 0f)), center, radius),
+                brush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0f to color,
+                        0.50f to color.copy(alpha = color.alpha * 0.86f),
+                        0.78f to color.copy(alpha = color.alpha * 0.34f),
+                        1f to color.copy(alpha = 0f),
+                    ),
+                    center = center,
+                    radius = radius,
+                ),
                 radius = radius,
                 center = center,
             )
@@ -149,12 +161,19 @@ fun AnimatedBackground(
         val turn = t * 6.28f
         val breath = 1f + sin(turn) * 0.05f
         glow(
-            primary.copy(alpha = 0.55f * glowScale), 380f,
+            primary.copy(alpha = 0.62f * glowScale), 340f,
             lerp(0.12f, 0.58f, t), lerp(0.10f, 0.26f, t), breath,
         )
         glow(
-            secondary.copy(alpha = 0.42f * glowScale), 340f,
+            secondary.copy(alpha = 0.50f * glowScale), 300f,
             lerp(0.82f, 0.28f, t), lerp(0.72f, 0.92f, t), 1f + cos(turn) * 0.05f,
+        )
+        // 第三处小亮斑：刻意让明暗交界更陡一点。
+        // 整页只有两团超大柔光时，玻璃采样到的是近乎纯色的一块，什么折射都看不出来；
+        // 有了这团边界更清楚的色块，卡片和课程块的玻璃才透出层次。
+        glow(
+            primary.copy(alpha = (if (colors.isDark) 0.30f else 0.34f)), 230f,
+            lerp(0.86f, 0.58f, t), lerp(0.24f, 0.62f, t), 1f + sin(turn * 0.8f) * 0.07f,
         )
     }
 }

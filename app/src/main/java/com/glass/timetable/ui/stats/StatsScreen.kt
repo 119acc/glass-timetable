@@ -1,5 +1,6 @@
 package com.glass.timetable.ui.stats
 
+import com.glass.timetable.ui.components.GlassListCard
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,7 +35,6 @@ import com.glass.timetable.viewmodel.TimetableViewModel
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.glass.MochiGlassSurface
 import ui.feice.mochi.icons.MochiIonicon
-import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
@@ -98,7 +98,7 @@ fun StatsScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenGrades
 
         item {
             MochiListSection(header = "本周课程分布", footer = "第 $currentWeek 周") {
-                MochiListCard {
+                GlassListCard {
                     Column(Modifier.padding(16.dp)) {
                         if (weekCourses.isEmpty()) {
                             Text(
@@ -122,7 +122,7 @@ fun StatsScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenGrades
 
         item {
             MochiListSection(header = "学业成绩") {
-                MochiListCard {
+                GlassListCard {
                     MochiListRow(
                         "GPA（4.0 制）",
                         value = "%.2f".format(gpa),
@@ -142,7 +142,7 @@ fun StatsScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenGrades
 
         item {
             MochiListSection(header = "概览") {
-                MochiListCard {
+                GlassListCard {
                     MochiListRow("排课总条数", value = "${courses.size}")
                     MochiListRow("涉及课程", value = "${courses.distinctBy { it.name }.size} 门")
                     MochiListRow("作业总数", value = "${homework.size}")

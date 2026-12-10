@@ -1,5 +1,6 @@
 package com.glass.timetable.ui.settings
 
+import com.glass.timetable.ui.components.GlassListCard
 import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
@@ -60,7 +61,6 @@ import ui.feice.mochi.basic.MochiTextField
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.list.MochiListSliderRow
@@ -162,7 +162,7 @@ private fun SettingsScreen(
     ) {
         item {
             MochiListSection(header = "课表") {
-                MochiListCard {
+                GlassListCard {
                     MochiListRow(
                         "学期与作息",
                         value = activeSemester?.name.orEmpty(),
@@ -184,7 +184,7 @@ private fun SettingsScreen(
         // —— 外观 ——
         item {
             MochiListSection(header = "外观") {
-                MochiListCard {
+                GlassListCard {
                     MochiListRow("主题色", value = ThemePalette.nameAt(themeIndex))
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -225,7 +225,7 @@ private fun SettingsScreen(
         // —— 提醒 ——
         item {
             MochiListSection(header = "提醒") {
-                MochiListCard {
+                GlassListCard {
                     MochiListRow(
                         "上课 / 作业提醒",
                         trailing = {
@@ -267,7 +267,7 @@ private fun SettingsScreen(
         // —— 数据 ——
         item {
             MochiListSection(header = "数据与导入导出", footer = "所有数据仅保存在本地") {
-                MochiListCard {
+                GlassListCard {
                     MochiListButton("导出完整备份 (.json)", onClick = {
                         exportBackupLauncher.launch("glass-backup.json")
                     })
@@ -315,7 +315,7 @@ private fun SettingsScreen(
         // —— 关于 ——
         item {
             MochiListSection(header = "关于") {
-                MochiListCard {
+                GlassListCard {
                     MochiListRow("应用名称", value = "液态玻璃课程表")
                     MochiListRow("版本", value = BuildConfig.VERSION_NAME)
                     MochiListRow("UI 组件", value = "Mochi Compose (iOS 26 风格)", subtitle = "液态玻璃 · 弹簧动效 · G2 圆角")

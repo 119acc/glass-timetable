@@ -1,5 +1,6 @@
 package com.glass.timetable.ui.grades
 
+import com.glass.timetable.ui.components.GlassListCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,7 +32,6 @@ import ui.feice.mochi.basic.MochiTextField
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.glass.MochiGlassSurface
 import ui.feice.mochi.icons.MochiIonicon
-import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
@@ -74,7 +74,7 @@ fun GradesScreen(vm: TimetableViewModel, onBack: () -> Unit) {
 
         item {
             MochiListSection(header = "成绩记录", footer = "共 ${grades.size} 门 · 点击可编辑") {
-                MochiListCard {
+                GlassListCard {
                     if (grades.isEmpty()) {
                         Text(
                             "还没有成绩记录，点击右上角 + 添加",
@@ -107,7 +107,7 @@ fun GradesScreen(vm: TimetableViewModel, onBack: () -> Unit) {
 
         item {
             MochiListSection(header = "绩点换算（4.0 制）") {
-                MochiListCard {
+                GlassListCard {
                     MochiListRow("90 – 100", value = "4.0")
                     MochiListRow("85 – 89", value = "3.7")
                     MochiListRow("82 – 84", value = "3.3")

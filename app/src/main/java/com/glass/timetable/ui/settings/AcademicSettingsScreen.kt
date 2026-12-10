@@ -1,5 +1,6 @@
 package com.glass.timetable.ui.settings
 
+import com.glass.timetable.ui.components.GlassListCard
 import android.widget.Toast
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,7 +38,6 @@ import ui.feice.mochi.basic.MochiTextField
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
@@ -71,7 +71,7 @@ fun AcademicSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
     ) {
         item {
             MochiListSection(header = "学期", footer = "点击学期切换当前课表，点击右侧图标编辑") {
-                MochiListCard {
+                GlassListCard {
                     if (semesters.isEmpty()) MochiListRow("暂无学期")
                     semesters.forEach { semester ->
                         MochiListRow(
@@ -92,7 +92,7 @@ fun AcademicSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
         }
         item {
             MochiListSection(header = "作息节次", footer = "作息为全局设置，修改后会自动重排提醒") {
-                MochiListCard {
+                GlassListCard {
                     if (periods.isEmpty()) MochiListRow("暂无节次")
                     periods.forEach { period ->
                         MochiListRow(

@@ -1,5 +1,6 @@
 package com.glass.timetable.ui.settings
 
+import com.glass.timetable.ui.components.GlassListCard
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -57,7 +58,6 @@ import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.list.MochiListSliderRow
@@ -108,7 +108,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
         // —— 实时预览 ——
         item {
             MochiListSection(footer = "预览和课表用的是同一份绘制代码，改任何一项都即时生效") {
-                MochiListCard {
+                GlassListCard {
                     StylePreview(
                         style = style,
                         isDark = MochiTheme.colorScheme.isDark,
@@ -124,7 +124,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
         // —— 背景与页面 ——
         item {
             MochiListSection(header = "背景与页面", footer = "自定义背景图优先于氛围预设；长按不适用，点「移除」即可回到预设") {
-                MochiListCard {
+                GlassListCard {
                     MochiListRow(
                         "自定义背景图",
                         value = if (!wallpaperImage.isNullOrBlank()) "已设置" else "未设置",
@@ -224,7 +224,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
         // —— 网格尺寸 ——
         item {
             MochiListSection(header = "网格尺寸") {
-                MochiListCard {
+                GlassListCard {
                     MochiListSliderRow(
                         value = style.cellHeight.toFloat(),
                         onValueChange = { v -> update { it.copy(cellHeight = v.toInt()) } },
@@ -256,7 +256,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
         // —— 课程块 ——
         item {
             MochiListSection(header = "课程块") {
-                MochiListCard {
+                GlassListCard {
                     MochiListRow("轮廓", subtitle = listOf("无边框", "实线", "虚线")[style.border.coerceIn(0, 2)])
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                         MochiSegmentedControl(
@@ -342,7 +342,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
         // —— 配色 ——
         item {
             MochiListSection(header = "配色", footer = "颜色池共 12 组浅/深配色，改一组会立刻影响所有引用它的课程") {
-                MochiListCard {
+                GlassListCard {
                     MochiListRow("配色模式", subtitle = listOf("原色", "柔和", "鲜明", "单色")[style.colorMode.coerceIn(0, 3)])
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                         MochiSegmentedControl(
@@ -406,7 +406,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
         // —— 布局 ——
         item {
             MochiListSection(header = "布局", footer = "长按课程块抬起后可拖动改星期/节次，拖上下握把改起止节次") {
-                MochiListCard {
+                GlassListCard {
                     MochiListRow("显示天数", subtitle = if (style.showWeekends) "周一至周日" else "仅工作日")
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                         MochiSegmentedControl(
@@ -563,6 +563,13 @@ private fun StylePreview(
                 preset = preset,
                 imagePath = imagePath,
                 dim = dim,
+            )
+            // 小尺寸预览里几团大半径光斑会叠成一块很深的紫，
+            // 压一层表面色让预览底和外面的玻璃卡片保持同一调子。
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(MochiTheme.colorScheme.surface.copy(alpha = 0.42f)),
             )
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {

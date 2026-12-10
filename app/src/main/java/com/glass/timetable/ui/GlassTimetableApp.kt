@@ -3,6 +3,7 @@ package com.glass.timetable.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -28,6 +29,9 @@ import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
 import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.basic.MochiTabBarDefaults
+import ui.feice.mochi.effect.glass.LocalMochiBackdrop
+import ui.feice.mochi.effect.glass.mochiBackdropSource
+import ui.feice.mochi.effect.glass.rememberMochiBackdrop
 import ui.feice.mochi.navigation.MochiNavHost
 import ui.feice.mochi.navigation.MochiTabScaffold
 import ui.feice.mochi.navigation.rememberMochiNavigator
@@ -44,46 +48,50 @@ fun GlassTimetableApp() {
             val wallpaper by vm.settings.wallpaper.collectAsState()
             val wallpaperImage by vm.settings.wallpaperImage.collectAsState()
             val wallpaperDim by vm.settings.wallpaperDim.collectAsState()
+            // 全应用唯一的 backdrop：只录制壁纸层。页面里的玻璃卡片/课程块/浮层
+            // 都通过 LocalMochiBackdrop 采样它，玻璃里才有真正被折射的背景内容。
+            // 只录壁纸而不录页面内容，是为了避免「课程块折射自己」的递归和整页重录。
+            val backdrop = rememberMochiBackdrop(MochiTheme.colorScheme.background)
             Box(Modifier.fillMaxSize()) {
-                // 壁纸只负责被看见，不再录进任何 backdrop。
-                // 之前它被包在根级 mochiBackdropSource 里，每 50ms 漂移一次就把整页重录一遍；
-                // 而 TabScaffold / 标题栏自己已经会录制页面内容，根级这一层纯属重复。
+                // 壁纸只负责被看见 + 作为玻璃的采样源，不再被任何页面级 backdrop 重复录制。
                 AnimatedBackground(
-                    Modifier.fillMaxSize(),
+                    Modifier.fillMaxSize().mochiBackdropSource(backdrop),
                     preset = wallpaper,
                     imagePath = wallpaperImage,
                     dim = wallpaperDim,
                 )
-                // 关掉 NavHost 的整页 windowGlass：浮层玻璃会回退到当前页面的 backdrop
-                // （Mochi 的 overlayBackdropSource 支持 page source），不需要再录一遍整页。
-                MochiNavHost(
-                    nav,
-                    Modifier.fillMaxSize(),
-                    windowGlass = false,
-                    // 侧推页底下默认会铺一层不透明 groupedBackground，把壁纸盖住。
-                    // 全应用只允许 AnimatedBackground 一处画底，这里必须透明。
-                    spec = ui.feice.mochi.navigation.MochiNavDefaults.spec(
-                        pushBackdrop = Color.Transparent,
-                    ),
-                ) { route ->
-                    when (route) {
-                        "home" -> HomeTabs(
-                            vm,
-                            onOpenSettings = { nav.push("settings") },
-                            onOpenGrades = { nav.push("grades") },
-                        )
-                        "grades" -> GradesScreen(vm, onBack = { nav.pop() })
-                        "settings" -> SettingsScreenHost(
-                            vm,
-                            onBack = { nav.pop() },
-                            onManageAcademic = { nav.push("academic") },
-                            onOpenJiaowu = { nav.push("jiaowu") },
-                            onOpenStyle = { nav.push("style") },
-                        )
-                        "style" -> StyleSettingsScreen(vm, onBack = { nav.pop() })
-                        "academic" -> AcademicSettingsScreen(vm, onBack = { nav.pop() })
-                        "jiaowu" -> JiaowuImportScreen(vm, onBack = { nav.pop() })
-                        else -> Text("未找到页面")
+                CompositionLocalProvider(LocalMochiBackdrop provides backdrop) {
+                    // 关掉 NavHost 的整页 windowGlass：浮层玻璃会回退到当前页面的 backdrop
+                    // （Mochi 的 overlayBackdropSource 支持 page source），不需要再录一遍整页。
+                    MochiNavHost(
+                        nav,
+                        Modifier.fillMaxSize(),
+                        windowGlass = false,
+                        // 侧推页底下默认会铺一层不透明 groupedBackground，把壁纸盖住。
+                        // 全应用只允许 AnimatedBackground 一处画底，这里必须透明。
+                        spec = ui.feice.mochi.navigation.MochiNavDefaults.spec(
+                            pushBackdrop = Color.Transparent,
+                        ),
+                    ) { route ->
+                        when (route) {
+                            "home" -> HomeTabs(
+                                vm,
+                                onOpenSettings = { nav.push("settings") },
+                                onOpenGrades = { nav.push("grades") },
+                            )
+                            "grades" -> GradesScreen(vm, onBack = { nav.pop() })
+                            "settings" -> SettingsScreenHost(
+                                vm,
+                                onBack = { nav.pop() },
+                                onManageAcademic = { nav.push("academic") },
+                                onOpenJiaowu = { nav.push("jiaowu") },
+                                onOpenStyle = { nav.push("style") },
+                            )
+                            "style" -> StyleSettingsScreen(vm, onBack = { nav.pop() })
+                            "academic" -> AcademicSettingsScreen(vm, onBack = { nav.pop() })
+                            "jiaowu" -> JiaowuImportScreen(vm, onBack = { nav.pop() })
+                            else -> Text("未找到页面")
+                        }
                     }
                 }
             }

@@ -1,5 +1,6 @@
 package com.glass.timetable.ui.tasks
 
+import com.glass.timetable.ui.components.GlassListCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,7 +35,6 @@ import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiTextField
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
-import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
@@ -82,7 +82,7 @@ fun TasksScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                 val done = homework.filter { it.done }.sortedByDescending { it.createdAt }
                 if (homework.isNotEmpty()) item {
                     MochiListSection(header = "待完成", footer = "${pending.size} 项") {
-                        MochiListCard {
+                        GlassListCard {
                             if (pending.isEmpty()) {
                                 MochiListRow("暂无待办作业")
                             } else {
@@ -109,7 +109,7 @@ fun TasksScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                 if (done.isNotEmpty()) {
                     item {
                         MochiListSection(header = "已完成") {
-                            MochiListCard {
+                            GlassListCard {
                                 done.forEach { h ->
                                     MochiListRow(
                                         title = h.title,
@@ -134,7 +134,7 @@ fun TasksScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                 val sorted = exams.sortedBy { it.date }
                 if (exams.isNotEmpty()) item {
                     MochiListSection(header = "考试安排", footer = "${sorted.size} 场") {
-                        MochiListCard {
+                        GlassListCard {
                             if (sorted.isEmpty()) {
                                 MochiListRow("暂无考试安排")
                             } else {

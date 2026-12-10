@@ -1,5 +1,6 @@
 package com.glass.timetable.ui.today
 
+import com.glass.timetable.ui.components.GlassListCard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -15,7 +16,6 @@ import com.glass.timetable.viewmodel.TimetableViewModel
 import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
-import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
@@ -79,7 +79,7 @@ fun TodayScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                 // 空状态已经把「没有课」说清楚了，再挂一个「共 0 节」只会显得重复
                 footer = if (todayCourses.isEmpty()) null else "共 ${todayCourses.size} 节",
             ) {
-                MochiListCard {
+                GlassListCard {
                     if (todayCourses.isEmpty()) {
                         MochiListRow("今天没有课，享受空闲时光吧 ☕")
                     } else {
@@ -122,7 +122,7 @@ fun TodayScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
         if (dueToday.isNotEmpty()) {
             item {
                 MochiListSection(header = "今日截止作业") {
-                    MochiListCard {
+                    GlassListCard {
                         dueToday.forEach { h ->
                             MochiListRow(
                                 title = h.title,
@@ -138,7 +138,7 @@ fun TodayScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
         if (upcomingExams.isNotEmpty()) {
             item {
                 MochiListSection(header = "近期考试") {
-                    MochiListCard {
+                    GlassListCard {
                         upcomingExams.forEach { e ->
                             MochiListRow(
                                 title = e.title,
