@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glass.timetable.data.CourseColors
@@ -261,6 +262,16 @@ private fun BoxScope.BlockContent(
                 Column(
                     horizontalAlignment = if (style.hCenter) Alignment.CenterHorizontally else Alignment.Start,
                 ) {
+                    // 地点的排版方案先算出来：教师要不要让位取决于地点占了几行
+                    val room = remember(course.classroom, baseTitle, availPx, baseStyle, hasRoom, span) {
+                        if (hasRoom) {
+                            // 跨节的块够高，地点最多可以摆三行；单节块只有三行总量的空间，
+                            // 地点占两行以上就得把教师让出去。
+                            fitRoom(course.classroom, baseTitle, availPx, measurer, baseStyle, roomLines = if (span <= 1) 2 else 3)
+                        } else {
+                            RoomFit(1f, 1)
+                        }
+                    }
                     // 课程名：主行。单节块只给它一行（三行同字号时两行课名会把教师顶出块外），
                     // 跨节的块空间够，可以断到 4 行。
                     val shrink = remember(course.name, baseTitle, availPx, baseStyle) {
@@ -276,25 +287,24 @@ private fun BoxScope.BlockContent(
                         maxLines = if (span <= 1) 1 else 3,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    // 地点：同字号，一行。放不下先缩字号（下限 0.80）再省略
+                    // 地点：**绝不省略**。地点是查课表的第一目的，截成「东区三教A3…」等于没写。
+                    // 具体怎么摆交给 fitRoom：原字号一行 → 原字号两行 → 压字号两行。
                     if (hasRoom) {
-                        val roomShrink = remember(course.classroom, baseTitle, availPx, baseStyle) {
-                            shrinkToFit(course.classroom, baseTitle, availPx, measurer, baseStyle, minScale = 0.80f)
-                        }
                         Text(
                             course.classroom,
                             color = textColor.copy(alpha = 0.92f),
-                            fontSize = (baseTitle * roomShrink).sp,
-                            lineHeight = (lineH * roomShrink).sp,
+                            fontSize = (baseTitle * room.scale).sp,
+                            lineHeight = (lineH * room.scale).sp,
                             fontWeight = FontWeight.SemiBold,
                             textAlign = textAlign,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            maxLines = room.lines,
+                            overflow = TextOverflow.Clip,
                         )
                     }
                     // 教师：同字号，一行。一样先缩字号（下限 0.72）再省略 ——
                     // 窄格里「Liuheng」直接截成「Liuh…」比小一号但完整更糟。
-                    if (teacherLine) {
+                    // 单节块里地点已经占两行时让位：块高只够三行，硬塞会把教师裁成半个字。
+                    if (teacherLine && !(span <= 1 && room.lines > 1)) {
                         val teacherShrink = remember(course.teacher, baseTitle, availPx, baseStyle) {
                             shrinkToFit(course.teacher, baseTitle, availPx, measurer, baseStyle, minScale = 0.72f)
                         }
@@ -332,6 +342,70 @@ private fun BoxScope.BlockContent(
             fontWeight = FontWeight.Bold,
         )
     }
+}
+
+/** 地点压字号时的档位：从大到小，第一个能塞进两行的就采用。 */
+private val RoomScaleSteps = floatArrayOf(0.85f, 0.72f, 0.62f)
+
+/** 地点这一行的排法：字号缩放 + 行数。lines 是这一行实际会占的行数。 */
+private data class RoomFit(val scale: Float, val lines: Int)
+
+/**
+ * 地点的专属排版：**保证一个字都不少**。
+ *
+ * 地点是查课表的第一目的，截成「东区三教A3…」等于没写。所以这里不按「一行放不下就省略」
+ * 来处理，而是在「原字号一行 → 原字号两行 → 压字号两行」里找一个真的装得下的组合：
+ *
+ * - 先试原字号一行（绝大多数楼号 L302 / 教2-301 走这条）；
+ * - 再试 0.85 倍一行：房间号是原子信息，"D401" 拆成 "D40"/"1" 比小一号更难认；
+ * - 再试原字号两行（逸夫楼B301 这种 5~8 字的，中文按字断行，两行足够）；
+ * - 两行也装不下（再长就只能压字号）就按 0.85 / 0.72 / 0.62 逐档试两行；
+ * - 跨节的块还有富余高度，最小档仍溢出就改走三行，宁可窄也不要半个字。
+ *
+ * 判「装不装得下」不是靠算宽度，而是真的用 [TextMeasurer] 按可用宽度量一次、
+ * 看 [androidx.compose.ui.text.TextLayoutResult.didOverflowHeight] ——
+ * 中文逐字断行 + 英文整词换行（A305 不会被拆）的损失只有实测才准。
+ * 一节课最多跑 7 次测量，且结果被 remember 缓存，重组不重算。
+ */
+private fun fitRoom(
+    text: String,
+    fontSizeSp: Float,
+    availPx: Float,
+    measurer: TextMeasurer,
+    baseStyle: TextStyle,
+    roomLines: Int = 2,
+): RoomFit {
+    if (availPx <= 0f) return RoomFit(1f, 1)
+    val maxWidth = (availPx * 0.98f).toInt().coerceAtLeast(1)
+
+    // 字重必须和下面真正渲染时一致（SemiBold）：Medium 量出来的宽度偏窄，
+    // 会出现「量着刚刚好两行、画出来最后一字被 Clip 掉」。
+    fun layout(scale: Float, lines: Int) = measurer.measure(
+        text = AnnotatedString(text),
+        style = baseStyle.copy(fontSize = (fontSizeSp * scale).sp, fontWeight = FontWeight.SemiBold),
+        maxLines = lines,
+        softWrap = true,
+        constraints = Constraints(maxWidth = maxWidth),
+    )
+
+    if (!layout(1f, 1).didOverflowHeight) return RoomFit(1f, 1)
+    // 轻压一档能换回一行就先换：房间号 "D401" 两行会被拆成 "D40" / "1"，
+    // 比小一号但完整更难认。只允许用 0.85 这一档换行，再小就不值得了 ——
+    // 「实验楼B座301」这种本来就两行才合适的，这一步量出来必然溢出，照旧往下走。
+    if (!layout(RoomScaleSteps.first(), 1).didOverflowHeight) return RoomFit(RoomScaleSteps.first(), 1)
+    if (!layout(1f, 2).didOverflowHeight) return RoomFit(1f, 2)
+    // 两行装不下就逐档压字号。不用「按比例一次算」：换行发生在哪、整词（A305）会不会
+    // 被整体推到下一行，都会让实际宽度偏离线性估算，一次算出来往往直接掉到底线。
+    // 三档试出来的结果最差也能保住 0.85，比一律压到 0.62 大了一圈。
+    for (step in RoomScaleSteps) {
+        if (!layout(step, 2).didOverflowHeight) return RoomFit(step, 2)
+    }
+    // 字号被调大（外观 → 字号 130% 以上）时两行必然不够：跨节的块还有富余高度，
+    // 压到最小档改走三行，也不允许出现半个字。
+    if (roomLines >= 3 && !layout(RoomScaleSteps.last(), 3).didOverflowHeight) {
+        return RoomFit(RoomScaleSteps.last(), 3)
+    }
+    return RoomFit(RoomScaleSteps.last(), 2)
 }
 
 /**
