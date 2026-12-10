@@ -3,7 +3,6 @@ package com.glass.timetable.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -22,9 +21,6 @@ import com.glass.timetable.viewmodel.TimetableViewModel
 import kotlinx.collections.immutable.persistentListOf
 import ui.feice.mochi.basic.MochiTabItem
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.effect.glass.LocalMochiBackdrop
-import ui.feice.mochi.effect.glass.mochiBackdropSource
-import ui.feice.mochi.effect.glass.rememberMochiBackdrop
 import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
 import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.icons.MochiIonicon
@@ -42,30 +38,30 @@ fun GlassTimetableApp() {
     GlassTimetableTheme(vm) {
         ProvideMochiOverscroll {
             val nav = rememberMochiNavigator("home")
-            // 液态玻璃背景来源：把 AnimatedBackground 录制进 backdrop，所有玻璃组件实时取样模糊。
-            // 来源与玻璃消费者必须是兄弟节点（来源在下、玻璃在上），不能把玻璃画进来源里。
-            val backdrop = rememberMochiBackdrop(MochiTheme.colorScheme.background)
             Box(Modifier.fillMaxSize()) {
-                AnimatedBackground(Modifier.fillMaxSize().mochiBackdropSource(backdrop))
-                CompositionLocalProvider(LocalMochiBackdrop provides backdrop) {
-                    MochiNavHost(nav, Modifier.fillMaxSize()) { route ->
-                        when (route) {
-                            "home" -> HomeTabs(
-                                vm,
-                                onOpenSettings = { nav.push("settings") },
-                                onOpenGrades = { nav.push("grades") },
-                            )
-                            "grades" -> GradesScreen(vm, onBack = { nav.pop() })
-                            "settings" -> SettingsScreenHost(
-                                vm,
-                                onBack = { nav.pop() },
-                                onManageAcademic = { nav.push("academic") },
-                                onOpenJiaowu = { nav.push("jiaowu") },
-                            )
-                            "academic" -> AcademicSettingsScreen(vm, onBack = { nav.pop() })
-                            "jiaowu" -> JiaowuImportScreen(vm, onBack = { nav.pop() })
-                            else -> Text("未找到页面")
-                        }
+                // 壁纸只负责被看见，不再录进任何 backdrop。
+                // 之前它被包在根级 mochiBackdropSource 里，每 50ms 漂移一次就把整页重录一遍；
+                // 而 TabScaffold / 标题栏自己已经会录制页面内容，根级这一层纯属重复。
+                AnimatedBackground(Modifier.fillMaxSize())
+                // 关掉 NavHost 的整页 windowGlass：浮层玻璃会回退到当前页面的 backdrop
+                // （Mochi 的 overlayBackdropSource 支持 page source），不需要再录一遍整页。
+                MochiNavHost(nav, Modifier.fillMaxSize(), windowGlass = false) { route ->
+                    when (route) {
+                        "home" -> HomeTabs(
+                            vm,
+                            onOpenSettings = { nav.push("settings") },
+                            onOpenGrades = { nav.push("grades") },
+                        )
+                        "grades" -> GradesScreen(vm, onBack = { nav.pop() })
+                        "settings" -> SettingsScreenHost(
+                            vm,
+                            onBack = { nav.pop() },
+                            onManageAcademic = { nav.push("academic") },
+                            onOpenJiaowu = { nav.push("jiaowu") },
+                        )
+                        "academic" -> AcademicSettingsScreen(vm, onBack = { nav.pop() })
+                        "jiaowu" -> JiaowuImportScreen(vm, onBack = { nav.pop() })
+                        else -> Text("未找到页面")
                     }
                 }
             }
