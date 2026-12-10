@@ -40,7 +40,6 @@ import com.glass.timetable.data.GridStyle
 import com.glass.timetable.data.WeekUtils
 import com.glass.timetable.data.entity.Course
 import com.glass.timetable.ui.components.GlassListCard
-import com.glass.timetable.ui.theme.LocalGlassSuspended
 import com.glass.timetable.viewmodel.TimetableViewModel
 import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.Text
@@ -107,8 +106,6 @@ fun StatsScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenGrades
                 deltaVsLastWeek = weekHours - lastWeekHours,
                 hasLastWeek = lastWeekHours > 0,
                 week = currentWeek,
-                counts = counts,
-                todayIndex = todayIndex,
             )
         }
 
@@ -254,11 +251,8 @@ private fun HeroCard(
     deltaVsLastWeek: Int,
     hasLastWeek: Boolean,
     week: Int,
-    counts: List<Int>,
-    todayIndex: Int,
 ) {
     val colors = MochiTheme.colorScheme
-    val suspended = LocalGlassSuspended.current
     val material = MochiGlass(
         style = MochiGlassStyle.Thick,
         tint = colors.primary.copy(alpha = 0.14f),
@@ -266,21 +260,13 @@ private fun HeroCard(
         fallback = colors.surface.copy(alpha = 0.86f),
     )
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        Box(Modifier.fillMaxWidth().height(132.dp)) {
-            if (!suspended) {
-                MochiGlassSurface(
-                    modifier = Modifier.fillMaxSize(),
-                    cornerRadius = 22.dp,
-                    material = material,
-                ) {}
-            } else {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(colors.surface.copy(alpha = 0.92f)),
-                )
-            }
+        // 116dp 而不是 132dp：底下那排迷你柱已经删了（和「一周分布」是同一份数据，重复了两遍）
+        Box(Modifier.fillMaxWidth().height(116.dp)) {
+            MochiGlassSurface(
+                modifier = Modifier.fillMaxSize(),
+                cornerRadius = 22.dp,
+                material = material,
+            ) {}
             Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                     Column(Modifier.weight(1f)) {
@@ -316,30 +302,7 @@ private fun HeroCard(
                         )
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                MiniBars(counts, todayIndex, Modifier.fillMaxWidth().height(28.dp))
             }
-        }
-    }
-}
-
-/** 主卡底部那排小柱子：只看形状，不做刻度 */
-@Composable
-private fun MiniBars(counts: List<Int>, todayIndex: Int, modifier: Modifier = Modifier) {
-    val colors = MochiTheme.colorScheme
-    Canvas(modifier) {
-        if (counts.isEmpty()) return@Canvas
-        val max = (counts.maxOrNull() ?: 0).coerceAtLeast(1)
-        val slot = size.width / counts.size
-        val barW = slot * 0.42f
-        counts.forEachIndexed { i, c ->
-            val h = (c.toFloat() / max).coerceAtLeast(0.14f) * size.height
-            drawRoundRect(
-                color = if (i == todayIndex) colors.primary else colors.primary.copy(alpha = 0.46f),
-                topLeft = Offset(slot * i + (slot - barW) / 2f, size.height - h),
-                size = Size(barW, h),
-                cornerRadius = CornerRadius(barW / 2f, barW / 2f),
-            )
         }
     }
 }

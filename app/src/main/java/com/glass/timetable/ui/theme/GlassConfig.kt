@@ -18,15 +18,6 @@ val LocalGlassStrength = compositionLocalOf { 2 }
  */
 val LocalWallpaperBackdrop = staticCompositionLocalOf<MochiBackdrop?> { null }
 
-/**
- * 页面正在做转场动画。
- *
- * 玻璃靠采样一张固定的背景纹理来折射；页面被 toolbar 推着平移时，
- * 采样坐标和实际绘制位置对不上，卡片上就会拖出一条彩虹色糊影
- * （就是「切设置页时一块糊」的来源）。转场期间改用磨砂实底，落位后再恢复玻璃。
- */
-val LocalGlassSuspended = compositionLocalOf { false }
-
 /** 玻璃是否启用。 */
 val glassEnabled: Boolean
     @Composable @ReadOnlyComposable get() = LocalGlassStrength.current > 0

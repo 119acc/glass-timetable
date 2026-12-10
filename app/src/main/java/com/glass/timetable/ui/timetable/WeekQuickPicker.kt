@@ -38,7 +38,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glass.timetable.ui.theme.LocalGlassStrength
-import com.glass.timetable.ui.theme.LocalGlassSuspended
 import com.glass.timetable.ui.theme.LocalWallpaperBackdrop
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
@@ -67,7 +66,6 @@ fun WeekQuickPicker(
     onDismiss: () -> Unit,
 ) {
     val colors = MochiTheme.colorScheme
-    val suspended = LocalGlassSuspended.current
     val strength = LocalGlassStrength.current
     val pinned = LocalWallpaperBackdrop.current
 
@@ -117,7 +115,7 @@ fun WeekQuickPicker(
                     .heightIn(max = 460.dp)
                     .clip(RoundedCornerShape(26.dp)),
             ) {
-                if (strength > 0 && !suspended) {
+                if (strength > 0) {
                     CompositionLocalProvider(
                         LocalMochiBackdrop provides (pinned ?: LocalMochiBackdrop.current),
                     ) {

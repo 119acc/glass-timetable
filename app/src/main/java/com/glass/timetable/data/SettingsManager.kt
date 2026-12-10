@@ -76,12 +76,23 @@ class SettingsManager(context: Context) {
     private fun loadGridStyle(): GridStyle {
         prefs.getString(KEY_GRID_STYLE, null)?.let { raw ->
             runCatching { json.decodeFromString(GridStyle.serializer(), raw) }.getOrNull()?.let { saved ->
-                // 没动过配色池的老存档直接升级到新默认（拾光那套高饱和糖果色太扎眼）。
-                // 用户自己改过色的池子一律原样保留。
-                if (saved.palette == GridStyle.LegacyPalette) {
-                    return saved.copy(palette = GridStyle.DefaultPalette)
+                // 没动过配色池的老存档直接升级到当前默认：拾光那套糖果色、以及 v1.9.3 的粉彩，
+                // 都换成 v1.9.5 的高饱和色板。用户自己改过色的池子一律原样保留。
+                val palette = when (saved.palette) {
+                    GridStyle.LegacyPalette, GridStyle.PastelPalette -> GridStyle.DefaultPalette
+                    else -> saved.palette
                 }
-                return saved
+                // 尺寸也一样：还是老默认（62/46/3/6）说明用户没动过，跟着新默认一起变紧凑。
+                // 自己调过任意一项就整组保留，免得把人的设置改掉。
+                val untouchedSize = saved.cellHeight == 62 && saved.timeColumnWidth == 46 &&
+                    saved.outerPad == 3 && saved.innerPad == 6
+                return saved.copy(
+                    palette = palette,
+                    cellHeight = if (untouchedSize) 58 else saved.cellHeight,
+                    timeColumnWidth = if (untouchedSize) 42 else saved.timeColumnWidth,
+                    outerPad = if (untouchedSize) 2 else saved.outerPad,
+                    innerPad = if (untouchedSize) 5 else saved.innerPad,
+                )
             }
         }
         val legacy = GridStyle(

@@ -56,7 +56,6 @@ import ui.feice.mochi.theme.MochiGlass
 import ui.feice.mochi.theme.MochiGlassStyle
 import ui.feice.mochi.theme.MochiTheme
 import com.glass.timetable.ui.theme.LocalGlassStrength
-import com.glass.timetable.ui.theme.LocalGlassSuspended
 import com.glass.timetable.ui.theme.LocalWallpaperBackdrop
 import kotlin.math.abs
 import kotlinx.coroutines.withTimeoutOrNull
@@ -72,8 +71,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * 3. **数字跟手位移**：周数文字按 pager 的偏移量平移 + 淡出，翻页时数字是被「带」过去的，
  *    而不是原地跳变。
  *
- * 玻璃本身走厚玻璃 + 钉死根层壁纸采样，转场期间（[LocalGlassSuspended]）退回实底，
- * 避免采样坐标错位拖出糊影。
+ * 玻璃本身走厚玻璃 + 钉死根层壁纸采样（[LocalWallpaperBackdrop]）：采样源是固定的壁纸层，
+ * 转场时页面怎么平移都不会拖出糊影，所以不需要在转场期间退回实底 —— 那会让胶囊白闪一下。
  */
 @Composable
 fun WeekSwitcher(
@@ -87,7 +86,6 @@ fun WeekSwitcher(
     onLongPress: () -> Unit,
 ) {
     val colors = MochiTheme.colorScheme
-    val suspended = LocalGlassSuspended.current
     val strength = LocalGlassStrength.current
     val pinned = LocalWallpaperBackdrop.current
     val haptics = LocalHapticFeedback.current
@@ -144,7 +142,7 @@ fun WeekSwitcher(
                     }
                 },
         ) {
-            if (strength > 0 && !suspended) {
+            if (strength > 0) {
                 CompositionLocalProvider(
                     LocalMochiBackdrop provides (pinned ?: LocalMochiBackdrop.current),
                 ) {

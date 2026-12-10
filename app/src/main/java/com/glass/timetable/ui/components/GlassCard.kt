@@ -16,7 +16,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import com.glass.timetable.ui.theme.LocalGlassStrength
-import com.glass.timetable.ui.theme.LocalGlassSuspended
 import com.glass.timetable.ui.theme.LocalWallpaperBackdrop
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
 import ui.feice.mochi.effect.glass.MochiGlassSurface
@@ -51,7 +50,6 @@ fun GlassListCard(
     }
     val light = colors.surface.luminance() > 0.5f
     val shape = remember { RoundedCornerShape(GlassCardCorner) }
-    val suspended = LocalGlassSuspended.current
     val rim = remember(shape) {
         Modifier.drawWithContent {
             drawContent()
@@ -81,25 +79,6 @@ fun GlassListCard(
         )
     }
     val pinned = LocalWallpaperBackdrop.current
-
-    if (suspended) {
-        // 转场中：磨砂实底，几何和圆角与玻璃版一致，落位后无跳变
-        Box(modifier.fillMaxWidth()) {
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .clip(shape)
-                    .background(colors.surface.copy(alpha = if (light) 0.94f else 0.92f))
-                    .then(rim),
-            )
-            MochiListCard(
-                Modifier.fillMaxWidth(),
-                colors = MochiListDefaults.colors(container = Color.Transparent),
-                content = content,
-            )
-        }
-        return
-    }
 
     Box(modifier.fillMaxWidth()) {
         CompositionLocalProvider(

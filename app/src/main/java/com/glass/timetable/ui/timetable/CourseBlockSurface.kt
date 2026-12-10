@@ -41,7 +41,6 @@ import com.glass.timetable.data.CourseColors
 import com.glass.timetable.data.GridStyle
 import com.glass.timetable.data.entity.Course
 import com.glass.timetable.ui.theme.LocalGlassStrength
-import com.glass.timetable.ui.theme.LocalGlassSuspended
 import com.glass.timetable.ui.theme.LocalWallpaperBackdrop
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
 import ui.feice.mochi.effect.glass.MochiGlassSurface
@@ -78,7 +77,6 @@ fun CourseBlockSurface(
     val textColor = style.courseTextColor?.let { Color(it) } ?: colors.onSurface
     val subColor = style.courseTextColor?.let { Color(it).copy(alpha = 0.72f) } ?: colors.onSurfaceVariant
     val glassStrength = LocalGlassStrength.current
-    val suspended = LocalGlassSuspended.current
 
     val borderModifier = when {
         lifted -> Modifier.border(2.dp, colors.primary, shape)
@@ -110,14 +108,16 @@ fun CourseBlockSurface(
 
     // 深色模式下颜色池本身是暗色，再叠在暗背景上会整块糊掉，
     // 提亮一点让玻璃有自己的亮度（iOS 深色模式的彩色玻璃也是亮的，不是暗的）。
-    val glassTint = if (isDark) lerp(tint, Color.White, 0.22f) else tint
+    // 0.10 就够：0.22 会把饱和色又洗回粉彩，一屏看过去没有分量。
+    val glassTint = if (isDark) lerp(tint, Color.White, 0.10f) else tint
     val material = remember(glassTint, a, lifted) {
         MochiGlass(
             // 只有被拿起来的块用厚玻璃（块大、瞬时、看得清），常态用 Regular：
             // 一屏十几块全是 Thick 时每块都要多跑一层全分辨率收尾，滑动明显掉帧。
             style = if (lifted) MochiGlassStyle.Thick else MochiGlassStyle.Regular,
-            tint = glassTint.copy(alpha = (0.55f + 0.25f * a).coerceIn(0f, 1f)),
-            fallback = glassTint.copy(alpha = (0.62f + 0.28f * a).coerceIn(0f, 1f)),
+            // 着色膜从 0.80 提到 0.90：0.80 时两成背景透上来，浅底上的饱和色会被稀释成「淡淡的影子」
+            tint = glassTint.copy(alpha = (0.66f + 0.24f * a).coerceIn(0f, 1f)),
+            fallback = glassTint.copy(alpha = (0.78f + 0.22f * a).coerceIn(0f, 1f)),
             // 自适应亮度要每 250ms 做一次 PixelCopy，一屏十几块就是每秒几十次截图，
             // 课表滑动会直接卡死；块上的文字对比度靠 fallback 和色条保证即可。
             adaptive = false,
@@ -125,7 +125,7 @@ fun CourseBlockSurface(
     }
     val pinnedBackdrop = LocalWallpaperBackdrop.current
 
-    if (glassStrength > 0 && !suspended) {
+    if (glassStrength > 0) {
         // 钉死采样根层壁纸：不然切周时玻璃采到的是上一周的页面内容，块上会有残影
         CompositionLocalProvider(
             LocalMochiBackdrop provides (pinnedBackdrop ?: LocalMochiBackdrop.current),
@@ -224,11 +224,17 @@ private fun BoxScope.BlockContent(
             val titleLines = if (style.contentStyle == 2) 4 else if (span <= 1) 2 else 8
             val lineH = (if (span <= 1) 12f * s else 14f * s)
             val inline = course.name + (roomSuffix ?: "")
-            if (roomSuffix == null || fitsOneLine(inline, baseTitle, availPx, measurer)) {
+            // 排版测量不便宜，按「文字 + 字号 + 可用宽度」记一份，重组时不用重算
+            val inlineFits = remember(inline, baseTitle, availPx) {
+                roomSuffix == null || fitsOneLine(inline, baseTitle, availPx, measurer)
+            }
+            if (inlineFits) {
                 // 窄格里最难看的是英文课名被拦腰拆开（Chem / istry）。量一下最长那个词要占多宽，
                 // 装不下就先把字号压一档，压到 62% 还装不下才允许断词。
                 // 中文逐字断行本来就是正常排版，所以只有拉丁词才触发缩放。
-                val shrink = fitScale(inline, baseTitle, availPx, measurer)
+                val shrink = remember(inline, baseTitle, availPx) {
+                    fitScale(inline, baseTitle, availPx, measurer)
+                }
                 Text(
                     inline,
                     color = textColor,
@@ -240,11 +246,16 @@ private fun BoxScope.BlockContent(
                     overflow = TextOverflow.Ellipsis,
                 )
             } else {
-                val shrink = fitScale(course.name, baseTitle, availPx, measurer)
+                val roomText = roomSuffix ?: ""
+                val shrink = remember(course.name, baseTitle, availPx) {
+                    fitScale(course.name, baseTitle, availPx, measurer)
+                }
                 // 教室号短（@C102），缩到 62% 往往就够一行放下了 —— 与其截成「@C1…」，
                 // 不如让这一行小一号。字号已经比课名小，再小也还是读得出来。
                 val roomBase = baseTitle * 0.86f
-                val roomShrink = shrinkToFit(roomSuffix, roomBase, availPx, measurer)
+                val roomShrink = remember(roomText, roomBase, availPx) {
+                    shrinkToFit(roomText, roomBase, availPx, measurer)
+                }
                 // 注意：BoxWithConstraints 的 content 是 BoxScope，两个 Text 直接放进去会叠在一起，
                 // 这里必须自己套一层 Column。
                 Column(
@@ -261,7 +272,7 @@ private fun BoxScope.BlockContent(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        roomSuffix,
+                        roomText,
                         color = subColor,
                         fontSize = (roomBase * roomShrink).sp,
                         lineHeight = (lineH * 0.86f * roomShrink).sp,
@@ -326,19 +337,14 @@ private fun BoxScope.BlockContent(
  */
 private fun shrinkToFit(text: String, fontSizeSp: Float, availPx: Float, measurer: TextMeasurer): Float {
     if (availPx <= 0f) return 1f
-    val target = availPx * 0.97f
-    var size = fontSizeSp
-    while (size >= fontSizeSp * 0.55f) {
-        val needed = measurer.measure(
-            text = AnnotatedString(text),
-            style = TextStyle(fontSize = size.sp, fontWeight = FontWeight.Medium),
-            maxLines = 1,
-            softWrap = false,
-        ).size.width
-        if (needed <= target) return size / fontSizeSp
-        size -= 0.5f
-    }
-    return 0.55f
+    val needed = measurer.measure(
+        text = AnnotatedString(text),
+        style = TextStyle(fontSize = fontSizeSp.sp, fontWeight = FontWeight.Medium),
+        maxLines = 1,
+        softWrap = false,
+    ).size.width
+    if (needed <= 0) return 1f
+    return (availPx * 0.96f / needed).coerceIn(0.55f, 1f)
 }
 
 /** 这段文字在给定字号下能不能一行放得下（留 3% 余量，卡边界会被挤断）。 */
@@ -377,18 +383,15 @@ private fun fitScale(
         ?: return 1f
     // 少于 5 个字符不必为它缩字号；含中日韩字符的直接放行
     if (longest.length < 5 || longest.any { it.code >= 0x2E80 }) return 1f
-    // 留 3% 余量，避免卡在边界上刚好被挤断
-    val target = availPx * 0.97f
-    var size = fontSizeSp
-    while (size >= fontSizeSp * 0.62f) {
-        val needed = measurer.measure(
-            text = AnnotatedString(longest),
-            style = TextStyle(fontSize = size.sp, fontWeight = FontWeight.SemiBold),
-            maxLines = 1,
-            softWrap = false,
-        ).size.width
-        if (needed <= target) return size / fontSizeSp
-        size -= 0.5f
-    }
-    return 1f
+    val needed = measurer.measure(
+        text = AnnotatedString(longest),
+        style = TextStyle(fontSize = fontSizeSp.sp, fontWeight = FontWeight.SemiBold),
+        maxLines = 1,
+        softWrap = false,
+    ).size.width
+    if (needed <= 0) return 1f
+    // 一次测量算出比例就够了 —— 早先一档一档试（最多 30 次 measure），
+    // 一屏十几块每块 30 次排版，切页时主线程直接被拖住。
+    val ratio = availPx * 0.96f / needed
+    return if (ratio >= 1f || ratio < 0.62f) 1f else ratio
 }

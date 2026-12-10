@@ -13,13 +13,13 @@ data class DualTone(val light: Long, val dark: Long)
 @Serializable
 data class GridStyle(
     // —— 网格尺寸 ——
-    val cellHeight: Int = 62,
+    val cellHeight: Int = 58,
     val headerHeight: Int = 40,
-    val timeColumnWidth: Int = 46,
+    val timeColumnWidth: Int = 42,
     // —— 课程块外观 ——
     val corner: Int = 12,
-    val outerPad: Int = 3,
-    val innerPad: Int = 6,
+    val outerPad: Int = 2,
+    val innerPad: Int = 5,
     val alpha: Int = 100,
     val fontScale: Int = 100,
     /** 0=无边框 1=实线 2=虚线（对应拾光 BorderType） */
@@ -62,24 +62,40 @@ data class GridStyle(
         /**
          * 12 组浅/深成对配色。
          *
-         * 拾光自带的那套是高饱和糖果色（FFCC99/99FFFF 之类），铺满一屏很扎眼，
-         * 叠在液态玻璃上会把玻璃染成塑料片。这里换成「同色相、低饱和」的一对：
-         * 浅色是带灰度的粉彩（块上黑字清晰），深色是中等明度的同色相（不是近乎黑的深棕，
-         * 否则在深色背景上整块糊掉）。12 组色相均匀铺开，相邻两门课不会撞色。
+         * 上一版用的是粉彩（L≈82%），叠在液态玻璃上被折射一层白之后几乎只剩「淡淡的影子」，
+         * 一屏课表看着没有分量。这一版把饱和度提上去、明度压下来一档：
+         * 浅色 L≈62~68%（块上黑字仍然清楚），深色 L≈30%（白字对比更强）。
+         * 12 组色相均匀铺开，相邻两门课不会撞色。
          */
         val DefaultPalette = listOf(
-            DualTone(0xFFFFB1A6, 0xFF9A4B40), // 珊瑚
-            DualTone(0xFFFFC48C, 0xFF9A6236), // 蜜橘
-            DualTone(0xFFFFD684, 0xFF8F6D26), // 琥珀
-            DualTone(0xFFCBE394, 0xFF5E7736), // 抹茶
-            DualTone(0xFFA6DBBC, 0xFF3B775A), // 薄荷
-            DualTone(0xFF96D6DA, 0xFF2E6B6F), // 湖水
-            DualTone(0xFFA2C8EC, 0xFF35608A), // 天空
-            DualTone(0xFFAAB2E5, 0xFF4A5490), // 靛蓝
-            DualTone(0xFFC4B0EA, 0xFF5F4E8C), // 薰衣草
-            DualTone(0xFFE8AFD0, 0xFF874867), // 玫瑰
-            DualTone(0xFFFFB8BF, 0xFF914C56), // 蜜桃
-            DualTone(0xFFCCCFD8, 0xFF4E525C), // 石墨
+            DualTone(0xFFF58C7A, 0xFF8E3226), // 珊瑚
+            DualTone(0xFFF2A052, 0xFF8A4C15), // 蜜橘
+            DualTone(0xFFE8B94A, 0xFF7A5A12), // 琥珀
+            DualTone(0xFFAFCE5C, 0xFF4E6A1C), // 抹茶
+            DualTone(0xFF58C58A, 0xFF1C6B41), // 薄荷
+            DualTone(0xFF45C2C9, 0xFF14606A), // 湖水
+            DualTone(0xFF6FB2EE, 0xFF1D5488), // 天空
+            DualTone(0xFF8189E3, 0xFF333B8A), // 靛蓝
+            DualTone(0xFFA98DE4, 0xFF4B3A85), // 薰衣草
+            DualTone(0xFFEB84B4, 0xFF8A2F5E), // 玫瑰
+            DualTone(0xFFF5969C, 0xFF8E3A44), // 蜜桃
+            DualTone(0xFFA8AEBF, 0xFF474C58), // 石墨
+        )
+
+        /** v1.9.3 及更早的粉彩默认池：老存档没改过配色就自动升级到上面那套。 */
+        val PastelPalette = listOf(
+            DualTone(0xFFFFB1A6, 0xFF9A4B40),
+            DualTone(0xFFFFC48C, 0xFF9A6236),
+            DualTone(0xFFFFD684, 0xFF8F6D26),
+            DualTone(0xFFCBE394, 0xFF5E7736),
+            DualTone(0xFFA6DBBC, 0xFF3B775A),
+            DualTone(0xFF96D6DA, 0xFF2E6B6F),
+            DualTone(0xFFA2C8EC, 0xFF35608A),
+            DualTone(0xFFAAB2E5, 0xFF4A5490),
+            DualTone(0xFFC4B0EA, 0xFF5F4E8C),
+            DualTone(0xFFE8AFD0, 0xFF874867),
+            DualTone(0xFFFFB8BF, 0xFF914C56),
+            DualTone(0xFFCCCFD8, 0xFF4E525C),
         )
 
         /** 老版本（拾光原色）的默认池，用于把没改过配色的老存档平滑升级到新默认。 */
