@@ -66,7 +66,24 @@ fun GlassTimetableTheme(
         tint = barBase.copy(alpha = 0.70f),
         fallback = barBase.copy(alpha = 0.96f),
     )
-    val materials = mochiGlassMaterials(glass = glass).copy(bar = barGlass)
+    // 弹窗（alert）单独配一块中性薄玻璃。
+    // Mochi 默认给 Alert 的是不透明厚玻璃，浅色模式是一整块死白、深色模式是一整块死黑，
+    // 背景的色和明暗完全透不上来，观感像贴了张白纸/黑板。这里改成：
+    // 中性白/黑只做很薄的一层膜（不吃主题色，iOS 的弹窗也是中性玻璃），
+    // 让背后壁纸的色相与明暗透过来；fallback 保留六成不透明度，万一某个窗口没有
+    // 背景录制源也不至于变成透明纸糊在页面上。
+    val alertTintAlpha = if (isDark) 0.04f + glassStrength * 0.02f else 0.06f + glassStrength * 0.02f
+    val alertGlass = if (glassStrength <= 0) {
+        MochiGlass(tint = colors.surface, fallback = colors.surface)
+    } else {
+        MochiGlass(
+            style = MochiGlassStyle.Regular,
+            tint = Color.White.copy(alpha = alertTintAlpha),
+            adaptive = true,
+            fallback = colors.surface.copy(alpha = if (isDark) 0.78f else 0.68f),
+        )
+    }
+    val materials = mochiGlassMaterials(glass = glass).copy(bar = barGlass, alert = alertGlass)
 
     CompositionLocalProvider(
         LocalMochiReduceMotion provides reduceMotion,
