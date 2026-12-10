@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,7 +28,11 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -144,17 +149,18 @@ fun CourseBlockSurface(
             }
         }
     } else {
-        // 玻璃关闭：回到原来的渐变色块，保证低端机也能跑
+        // 玻璃关闭：改用实心色块，而不是淡渐变。
+        // 原来的 0.42 / 0.26 是「半透明叠在壁纸上」，浅色粉彩在浅背景上几乎看不出颜色，
+        // 关掉玻璃反而像没上色。这里直接上接近实色的填充（深色模式先压暗一档），
+        // 保证关玻璃时颜色比开玻璃更实、更清楚。
+        val fill = if (isDark) lerp(tint, Color.Black, 0.12f) else tint
+        val topA = (0.96f * a).coerceIn(0.12f, 1f)
+        val bottomA = (0.84f * a).coerceIn(0.10f, 1f)
         Box(
             modifier
                 .clip(shape)
                 .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            tint.copy(alpha = (0.42f * a).coerceAtMost(1f)),
-                            tint.copy(alpha = (0.26f * a).coerceAtMost(1f)),
-                        ),
-                    ),
+                    Brush.verticalGradient(listOf(fill.copy(alpha = topA), fill.copy(alpha = bottomA))),
                 )
                 .then(borderModifier),
         ) {
@@ -177,6 +183,7 @@ private fun BoxScope.BlockContent(
     startTime: String?,
     lifted: Boolean,
 ) {
+    val measurer = rememberTextMeasurer()
     // 顶部 3dp 实色条：无边框时靠它辨认课程色，玻璃底上也不会被折射吃掉
     Box(
         Modifier
@@ -210,16 +217,23 @@ private fun BoxScope.BlockContent(
             style.removeAt -> "${course.name} ${course.classroom}"
             else -> "${course.name}@${course.classroom}"
         }
-        Text(
-            title,
-            color = textColor,
-            fontSize = (if (span <= 1) 10f * s else 11f * s).sp,
-            lineHeight = (if (span <= 1) 12f * s else 14f * s).sp,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = textAlign,
-            maxLines = if (style.contentStyle == 2) 4 else if (span <= 1) 2 else 8,
-            overflow = TextOverflow.Ellipsis,
-        )
+        val baseTitle = if (span <= 1) 10f * s else 11f * s
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // 窄格里最难看的是英文课名被拦腰拆开（Chem / istry）。量一下最长那个词要占多宽，
+            // 装不下就先把字号压一档，压到 62% 还装不下才允许断词。
+            // 中文逐字断行本来就是正常排版，所以只有拉丁词才触发缩放。
+            val shrink = fitScale(title, baseTitle, constraints.maxWidth.toFloat(), measurer)
+            Text(
+                title,
+                color = textColor,
+                fontSize = (baseTitle * shrink).sp,
+                lineHeight = ((if (span <= 1) 12f * s else 14f * s) * shrink).sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = textAlign,
+                maxLines = if (style.contentStyle == 2) 4 else if (span <= 1) 2 else 8,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         if (style.contentStyle == 2 && style.showClassroom && course.classroom.isNotBlank()) {
             Text(
                 course.classroom,
@@ -263,4 +277,44 @@ private fun BoxScope.BlockContent(
             fontWeight = FontWeight.Bold,
         )
     }
+}
+
+/**
+ * 课名放不下时该缩多少。
+ *
+ * 只关心「最长的一个词能不能整词放进一行」：放得下就不动字号，放不下就 0.5sp 一档往下试，
+ * 最细到原字号的 62%（再小就看不清）。用试探而不是按比例算：按比例算出来正好等于可用宽度，
+ * 差一个像素就会把词拆开。
+ *
+ * 两种情况返回 1f：纯中文课名（中文没有词的边界，逐字换行本来就是正常排版）；
+ * 以及压到 62% 仍装不下 —— 一格宽的块里 Chemistry 这种长词本来就没救，
+ * 缩小只会让它又小又断，不如按原字号断行。
+ */
+private fun fitScale(
+    title: String,
+    fontSizeSp: Float,
+    availPx: Float,
+    measurer: TextMeasurer,
+): Float {
+    if (availPx <= 0f) return 1f
+    val longest = title
+        .split(' ', '@', '/', '-', '·', '(', '（')
+        .maxByOrNull { it.length }
+        ?: return 1f
+    // 少于 5 个字符不必为它缩字号；含中日韩字符的直接放行
+    if (longest.length < 5 || longest.any { it.code >= 0x2E80 }) return 1f
+    // 留 3% 余量，避免卡在边界上刚好被挤断
+    val target = availPx * 0.97f
+    var size = fontSizeSp
+    while (size >= fontSizeSp * 0.62f) {
+        val needed = measurer.measure(
+            text = AnnotatedString(longest),
+            style = TextStyle(fontSize = size.sp, fontWeight = FontWeight.SemiBold),
+            maxLines = 1,
+            softWrap = false,
+        ).size.width
+        if (needed <= target) return size / fontSizeSp
+        size -= 0.5f
+    }
+    return 1f
 }

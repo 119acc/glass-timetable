@@ -35,7 +35,6 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import com.glass.timetable.ui.theme.LocalGlassStrength
-import ui.feice.mochi.anim.LocalMochiReduceMotion
 import ui.feice.mochi.theme.MochiTheme
 
 /**
@@ -51,9 +50,9 @@ import ui.feice.mochi.theme.MochiTheme
 fun AnimatedBackground(
     modifier: Modifier = Modifier,
     imagePath: String? = null,
+    solid: Boolean = false,
 ) {
     val colors = MochiTheme.colorScheme
-    val reduceMotion = LocalMochiReduceMotion.current
     val lifecycle = LocalLifecycleOwner.current
 
     val image by produceState<ImageBitmap?>(initialValue = null, imagePath) {
@@ -70,10 +69,10 @@ fun AnimatedBackground(
 
     // 只有「没有玻璃」时才让背景漂移。
     // 开着玻璃还让它动，等于每秒十几次全窗截图 —— 切页卡顿、转场时卡片上一片糊都是这么来的。
-    val animate = LocalGlassStrength.current <= 0
+    val animate = LocalGlassStrength.current <= 0 && !solid
     var t by remember { mutableFloatStateOf(0.5f) }
     LaunchedEffect(lifecycle, image, animate) {
-        if (image != null || !animate || reduceMotion == true) {
+        if (image != null || !animate) {
             t = 0.5f
             return@LaunchedEffect
         }
@@ -125,6 +124,11 @@ fun AnimatedBackground(
             )
             return@Canvas
         }
+
+        // 纯色背景：只留主题背景色，不画光斑。
+        // 这也是「不开动态效果又想要一块干净底色」的场景 —— 之前那套预设里的「纯色」被删掉后
+        // 就再也拿不到纯色了，现在用这个开关代替。
+        if (solid) return@Canvas
 
         val glowScale = if (colors.isDark) 0.42f else 1f
         fun glow(color: Color, sizeDp: Float, nx: Float, ny: Float, scale: Float = 1f) {

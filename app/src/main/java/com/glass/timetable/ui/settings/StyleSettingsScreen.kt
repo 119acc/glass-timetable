@@ -455,14 +455,24 @@ private fun PaletteSwatch(light: Color, dark: Color, selected: Boolean, onClick:
     }
 }
 
-/** 迷你课表预览：直接复用 CourseBlockSurface，样式和真课表完全一致 */
+/**
+ * 迷你课表预览：直接复用 CourseBlockSurface，样式和真课表完全一致。
+ *
+ * 关键点：**尺寸必须跟着 style 走**。
+ * 之前 cell 写死 26dp、header 写死 18dp、时间列写死宽度 —— 拖「节次高度」「星期栏高度」
+ * 预览纹丝不动，用户根本判断不了自己改了什么，只能回课表里看结果。
+ * 现在按同一比例缩放，改成什么样预览立刻就是什么样。
+ */
 @Composable
 private fun StylePreview(style: GridStyle, isDark: Boolean) {
     val days = style.displayDays
     val rows = 4
-    val cell = 26.dp
-    val header = 18.dp
-    val samples = remember(style) {
+    // 0.4 / 0.46 是「预览尺度」：真课表 62dp 的格子在这里是 25dp，既保留比例又不至于占满屏
+    val cell = (style.cellHeight * 0.40f).dp
+    val header = (style.headerHeight * 0.46f).dp
+    val timeW = if (style.timeColumn) (style.timeColumnWidth * 0.85f).dp else 0.dp
+    val textTint = style.pageTextColor?.let { Color(it) } ?: MochiTheme.colorScheme.onSurfaceVariant
+    val samples = remember(style.palette, days) {
         listOf(
             Course(name = "高等数学", classroom = "A301", teacher = "张老师", weekday = days[0], startPeriod = 1, endPeriod = 2, colorIndex = 0),
             Course(name = "线性代数", classroom = "B205", teacher = "李老师", weekday = days[1], startPeriod = 2, endPeriod = 3, colorIndex = 7),
@@ -487,39 +497,60 @@ private fun StylePreview(style: GridStyle, isDark: Boolean) {
             )
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val timeW = if (style.timeColumn) style.timeColumnWidth.dp else 0.dp
-            val dayW = (maxWidth - timeW) / days.size
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .padding(top = header),
-            ) {
-                if (style.gridLines) {
-                    val lineColor = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .drawBehind {
-                                val cw = size.width / days.size
-                                val rh = size.height / rows
-                                for (i in 0..days.size) drawLine(lineColor, Offset(i * cw, 0f), Offset(i * cw, size.height), 1f)
-                                for (j in 0..rows) drawLine(lineColor, Offset(0f, j * rh), Offset(size.width, j * rh), 1f)
-                            },
-                    )
-                }
+            val dayW = ((maxWidth - timeW) / days.size).coerceAtLeast(1.dp)
+
+            // 网格线（含时间列分割线），和真课表同样是 1px 细线
+            if (style.gridLines) {
+                val lineColor = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f)
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(top = header)
+                        .drawBehind {
+                            val left = timeW.toPx()
+                            val cw = dayW.toPx()
+                            // 竖线：从时间列右边缘开始，一天一条
+                            for (i in 0..days.size) {
+                                val x = left + cw * i
+                                drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), 1f)
+                            }
+                            for (j in 0..rows) {
+                                val y = cell.toPx() * j
+                                drawLine(lineColor, Offset(0f, y), Offset(size.width, y), 1f)
+                            }
+                        },
+                )
             }
+
+            // 星期栏
             Row(Modifier.fillMaxWidth().height(header), verticalAlignment = Alignment.CenterVertically) {
-                if (style.timeColumn) Box(Modifier.width(timeW))
+                if (style.timeColumn) {
+                    Box(Modifier.width(timeW), contentAlignment = Alignment.Center) {
+                        Text("节", style = TextStyle(fontSize = 8.sp), color = textTint)
+                    }
+                }
                 days.forEach { d ->
                     Box(Modifier.width(dayW), contentAlignment = Alignment.Center) {
                         Text(
                             com.glass.timetable.data.WeekUtils.dayName(d),
                             style = TextStyle(fontSize = 9.sp),
-                            color = style.pageTextColor?.let { Color(it) } ?: MochiTheme.colorScheme.onSurfaceVariant,
+                            color = textTint,
                         )
                     }
                 }
             }
+
+            // 时间列：节次号（开了上下课时间也只是换成时间，预览里放不下两行）
+            if (style.timeColumn) {
+                Column(Modifier.width(timeW).padding(top = header)) {
+                    repeat(rows) { i ->
+                        Box(Modifier.height(cell).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text("${i + 1}", style = TextStyle(fontSize = 8.sp), color = textTint)
+                        }
+                    }
+                }
+            }
+
             samples.forEach { c ->
                 val col = days.indexOf(c.weekday).coerceAtLeast(0)
                 val span = (c.endPeriod - c.startPeriod + 1).coerceAtMost(rows)
@@ -532,7 +563,7 @@ private fun StylePreview(style: GridStyle, isDark: Boolean) {
                 ) {
                     CourseBlockSurface(
                         course = c,
-                        style = style.copy(fontScale = (style.fontScale * 0.7f).toInt()),
+                        style = style.copy(fontScale = (style.fontScale * 0.72f).toInt()),
                         isDark = isDark,
                         span = span,
                         modifier = Modifier.fillMaxSize(),

@@ -1,5 +1,7 @@
 package com.glass.timetable.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -8,6 +10,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glass.timetable.ui.components.AnimatedBackground
@@ -49,6 +52,7 @@ fun GlassTimetableApp() {
         ProvideMochiOverscroll {
             val nav = rememberMochiNavigator("home")
             val wallpaperImage by vm.settings.wallpaperImage.collectAsState()
+            val bgSolid by vm.settings.bgSolid.collectAsState()
             // 全应用唯一的 backdrop：只录制背景层。页面里的玻璃卡片/课程块/浮层
             // 都通过 LocalMochiBackdrop 采样它，玻璃里才有真正被折射的背景内容。
             // 只录背景而不录页面内容，是为了避免「课程块折射自己」的递归和整页重录。
@@ -58,6 +62,7 @@ fun GlassTimetableApp() {
                 AnimatedBackground(
                     Modifier.fillMaxSize().mochiBackdropSource(backdrop),
                     imagePath = wallpaperImage,
+                    solid = bgSolid,
                 )
                 // 导航器一进入转场就挂起玻璃：卡片改磨砂实底，避免采样坐标错位拖出糊影
                 val transitioning = nav.isTransitioning
@@ -91,24 +96,29 @@ fun GlassTimetableApp() {
                             pushBackdrop = Color.Transparent,
                         ),
                     ) { route ->
-                        when (route) {
-                            "home" -> HomeTabs(
-                                vm,
-                                onOpenSettings = { nav.push("settings") },
-                                onOpenGrades = { nav.push("grades") },
-                            )
-                            "grades" -> GradesScreen(vm, onBack = { nav.pop() })
-                            "settings" -> SettingsScreenHost(
-                                vm,
-                                onBack = { nav.pop() },
-                                onManageAcademic = { nav.push("academic") },
-                                onOpenJiaowu = { nav.push("jiaowu") },
-                                onOpenStyle = { nav.push("style") },
-                            )
-                            "style" -> StyleSettingsScreen(vm, onBack = { nav.pop() })
-                            "academic" -> AcademicSettingsScreen(vm, onBack = { nav.pop() })
-                            "jiaowu" -> JiaowuImportScreen(vm, onBack = { nav.pop() })
-                            else -> Text("未找到页面")
+                        // 转场期间给整页铺一层不透明底色。
+                        // 页面的 scaffold 背景是 Transparent（为了让壁纸透出来），侧推时新页是半透明的，
+                        // 下面那页还画着 —— 两页内容叠在一起，就是「主页残留一瞬间」的来源。
+                        PageBackdrop(transitioning) {
+                            when (route) {
+                                "home" -> HomeTabs(
+                                    vm,
+                                    onOpenSettings = { nav.push("settings") },
+                                    onOpenGrades = { nav.push("grades") },
+                                )
+                                "grades" -> GradesScreen(vm, onBack = { nav.pop() })
+                                "settings" -> SettingsScreenHost(
+                                    vm,
+                                    onBack = { nav.pop() },
+                                    onManageAcademic = { nav.push("academic") },
+                                    onOpenJiaowu = { nav.push("jiaowu") },
+                                    onOpenStyle = { nav.push("style") },
+                                )
+                                "style" -> StyleSettingsScreen(vm, onBack = { nav.pop() })
+                                "academic" -> AcademicSettingsScreen(vm, onBack = { nav.pop() })
+                                "jiaowu" -> JiaowuImportScreen(vm, onBack = { nav.pop() })
+                                else -> Text("未找到页面")
+                            }
                         }
                     }
                 }
@@ -118,8 +128,7 @@ fun GlassTimetableApp() {
 }
 
 @Composable
-private fun HomeTabs(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenGrades: () -> Unit) {
-    val tabs = remember {
+private fun HomeTabs(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenGrades: () -> Unit) {    val tabs = remember {
         persistentListOf(
             MochiTabItem(
                 label = "课表",
@@ -165,5 +174,30 @@ private fun HomeTabs(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenG
             2 -> TasksScreen(vm, onOpenSettings)
             else -> StatsScreen(vm, onOpenSettings, onOpenGrades)
         }
+    }
+}
+
+/**
+ * 转场期间的页面底色。
+ *
+ * 页面 scaffold 背景是透明的（壁纸要从底下透出来），于是侧推时新页是「半透明地盖上去」，
+ * 下面那页还在画 —— 两页文字/卡片叠在一起，观感就是「主页残留了一下，和设置页重叠」。
+ * 这里在转场期间铺一层不透明底色，落位后用 150ms 淡出（换回壁纸的光斑），
+ * 既不重叠，也不会在落地瞬间「啪」地跳一下。
+ */
+@Composable
+private fun PageBackdrop(transitioning: Boolean, content: @Composable () -> Unit) {
+    val bg = MochiTheme.colorScheme.background
+    val veil by animateFloatAsState(
+        targetValue = if (transitioning) 1f else 0f,
+        animationSpec = tween(durationMillis = 150),
+        label = "pageBackdrop",
+    )
+    Box(
+        Modifier
+            .fillMaxSize()
+            .drawBehind { if (veil > 0f) drawRect(bg.copy(alpha = veil)) },
+    ) {
+        content()
     }
 }

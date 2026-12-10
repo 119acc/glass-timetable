@@ -36,8 +36,9 @@ class SettingsManager(context: Context) {
     private val _remindersEnabled = MutableStateFlow(prefs.getBoolean(KEY_REMINDERS, true))
     val remindersEnabled: StateFlow<Boolean> = _remindersEnabled.asStateFlow()
 
-    private val _reduceMotion = MutableStateFlow(prefs.getBoolean(KEY_REDUCE_MOTION, false))
-    val reduceMotion: StateFlow<Boolean> = _reduceMotion.asStateFlow()
+    /** 纯色背景：关掉光斑，整块底色是主题背景色（区别于动态渐变） */
+    private val _bgSolid = MutableStateFlow(prefs.getBoolean(KEY_BG_SOLID, false))
+    val bgSolid: StateFlow<Boolean> = _bgSolid.asStateFlow()
 
     private val _seeded = MutableStateFlow(prefs.getBoolean(KEY_SEEDED, false))
     val seeded: StateFlow<Boolean> = _seeded.asStateFlow()
@@ -55,7 +56,7 @@ class SettingsManager(context: Context) {
     fun setGlassStrength(v: Int) = set(KEY_GLASS, v.coerceIn(0, 3)) { _glassStrength.value = it }
     fun setReminderLead(min: Int) = set(KEY_REMINDER_LEAD, min.coerceIn(0, 120)) { _reminderLead.value = it }
     fun setRemindersEnabled(v: Boolean) = set(KEY_REMINDERS, v) { _remindersEnabled.value = it }
-    fun setReduceMotion(v: Boolean) = set(KEY_REDUCE_MOTION, v) { _reduceMotion.value = it }
+    fun setBgSolid(v: Boolean) = set(KEY_BG_SOLID, v) { _bgSolid.value = it }
     fun markSeeded() = set(KEY_SEEDED, true) { _seeded.value = it }
     fun setWallpaperImage(path: String?) = set(KEY_WALLPAPER_IMAGE, path) { _wallpaperImage.value = it }
 
@@ -124,7 +125,7 @@ class SettingsManager(context: Context) {
         private const val KEY_GLASS = "glass_strength"
         private const val KEY_REMINDER_LEAD = "reminder_lead"
         private const val KEY_REMINDERS = "reminders_enabled"
-        private const val KEY_REDUCE_MOTION = "reduce_motion"
+        private const val KEY_BG_SOLID = "bg_solid"
         private const val KEY_SEEDED = "seeded_v1"
         private const val KEY_GRID_STYLE = "grid_style_json"
         private const val KEY_WALLPAPER_IMAGE = "wallpaper_image_path"

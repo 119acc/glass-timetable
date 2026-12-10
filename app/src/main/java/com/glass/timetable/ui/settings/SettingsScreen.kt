@@ -93,7 +93,6 @@ private fun SettingsScreen(
     val themeIndex by vm.settings.themeIndex.collectAsState()
     val themeMode by vm.settings.themeMode.collectAsState()
     val glassStrength by vm.settings.glassStrength.collectAsState()
-    val reduceMotion by vm.settings.reduceMotion.collectAsState()
     val remindersEnabled by vm.settings.remindersEnabled.collectAsState()
     val reminderLead by vm.settings.reminderLead.collectAsState()
     val activeSemester by vm.activeSemester.collectAsState()
@@ -188,7 +187,7 @@ private fun SettingsScreen(
         item {
             MochiListSection(
                 header = "外观",
-                footer = "主题色决定按钮、选中态、滑杆的强调色，也决定背景的基调；液态玻璃与动态效果作用于整个 App。",
+                footer = "主题色决定按钮、选中态、滑杆的强调色，也决定背景的基调；液态玻璃作用于整个 App。",
             ) {
                 GlassListCard {
                     MochiListRow("主题色", value = ThemePalette.nameAt(themeIndex))
@@ -218,12 +217,6 @@ private fun SettingsScreen(
                                 checked = glassStrength > 0,
                                 onCheckedChange = { vm.settings.setGlassStrength(if (it) 2 else 0) },
                             )
-                        },
-                    )
-                    MochiListRow(
-                        "减少动态效果",
-                        trailing = {
-                            MochiSwitch(checked = reduceMotion, onCheckedChange = { vm.settings.setReduceMotion(it) })
                         },
                     )
                 }

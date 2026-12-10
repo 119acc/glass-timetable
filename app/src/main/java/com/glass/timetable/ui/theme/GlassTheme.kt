@@ -8,7 +8,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glass.timetable.viewmodel.TimetableViewModel
-import ui.feice.mochi.anim.LocalMochiReduceMotion
 import ui.feice.mochi.theme.MochiColorScheme
 import ui.feice.mochi.theme.MochiGlass
 import ui.feice.mochi.theme.MochiGlassStyle
@@ -39,7 +38,6 @@ fun GlassTimetableTheme(
 ) {
     val themeIndex by vm.settings.themeIndex.collectAsState()
     val themeMode by vm.settings.themeMode.collectAsState()
-    val reduceMotion by vm.settings.reduceMotion.collectAsState()
     val glassStrength by vm.settings.glassStrength.collectAsState()
     val systemDark = isSystemInDarkTheme()
     val isDark = when (themeMode) {
@@ -86,7 +84,6 @@ fun GlassTimetableTheme(
     val materials = mochiGlassMaterials(glass = glass).copy(bar = barGlass, alert = alertGlass)
 
     CompositionLocalProvider(
-        LocalMochiReduceMotion provides reduceMotion,
         LocalGlassStrength provides glassStrength,
     ) {
         MochiTheme(colors = colors, materials = materials) {

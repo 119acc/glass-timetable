@@ -26,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ui.feice.mochi.basic.Text
+import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.theme.MochiTheme
@@ -46,6 +47,7 @@ fun WallpaperSection(vm: TimetableViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val image by vm.settings.wallpaperImage.collectAsState()
+    val solid by vm.settings.bgSolid.collectAsState()
     val hasImage = !image.isNullOrBlank()
 
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -70,6 +72,16 @@ fun WallpaperSection(vm: TimetableViewModel) {
                 value = if (hasImage) "已设置" else "跟随主题色",
                 subtitle = if (hasImage) "铺满全屏，按明暗自动压一层遮罩保证文字可读" else "从相册选一张图，自动居中裁切铺满",
             )
+            // 纯色只在没有图片时才有意义（图片会整张盖住底色），有图就隐藏
+            if (!hasImage) {
+                MochiListRow(
+                    "纯色背景",
+                    subtitle = if (solid) "只有一层底色，没有渐变光斑" else "主题色 + 柔光渐变",
+                    trailing = {
+                        MochiSwitch(checked = solid, onCheckedChange = { vm.settings.setBgSolid(it) })
+                    },
+                )
+            }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
                 Text(
                     if (hasImage) "换一张" else "选择图片",
