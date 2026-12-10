@@ -48,6 +48,8 @@ import com.glass.timetable.data.CourseImportResult
 import com.glass.timetable.data.CsvParser
 import com.glass.timetable.data.ShiguangFile
 import com.glass.timetable.data.ShiguangJson
+import com.glass.timetable.data.UpdateChecker
+import com.glass.timetable.data.UpdateInfo
 import com.glass.timetable.ui.theme.ThemePalette
 import com.glass.timetable.viewmodel.TimetableViewModel
 import kotlinx.collections.immutable.persistentListOf
@@ -101,6 +103,8 @@ private fun SettingsScreen(
     var pendingImport by remember { mutableStateOf<CourseImportResult?>(null) }
     var pendingBackupText by remember { mutableStateOf<String?>(null) }
     var pendingShiguang by remember { mutableStateOf<ShiguangFile?>(null) }
+    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+    var checkingUpdate by remember { mutableStateOf(false) }
 
     fun saveTo(uri: android.net.Uri, content: suspend () -> String) {
         scope.launch {
@@ -322,6 +326,32 @@ private fun SettingsScreen(
                 GlassListCard {
                     MochiListRow("应用名称", value = "液态玻璃课程表")
                     MochiListRow("版本", value = BuildConfig.VERSION_NAME)
+                    // 只在用户点的时候请求一次 GitHub Releases，不做后台轮询
+                    MochiListRow(
+                        "检查更新",
+                        value = if (checkingUpdate) "检查中…" else null,
+                        subtitle = "手动查一次 GitHub，不后台联网",
+                        chevron = true,
+                        onClick = {
+                            if (!checkingUpdate) {
+                                checkingUpdate = true
+                                scope.launch {
+                                    runCatching { UpdateChecker.check() }
+                                        .onSuccess { info ->
+                                            if (info == null) {
+                                                toast(context, "已是最新版 ${BuildConfig.VERSION_NAME}")
+                                            } else {
+                                                updateInfo = info
+                                            }
+                                        }
+                                        .onFailure {
+                                            toast(context, "检查失败，可能是网络问题")
+                                        }
+                                    checkingUpdate = false
+                                }
+                            }
+                        },
+                    )
                     MochiListRow("UI 组件", value = "Mochi Compose (iOS 26 风格)", subtitle = "液态玻璃 · 弹簧动效 · G2 圆角")
                     MochiListRow("数据存储", value = "Room (本地 SQLite)")
                     MochiListRow(
@@ -412,6 +442,35 @@ private fun SettingsScreen(
                 Modifier.padding(top = 8.dp),
                 color = MochiTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+
+    updateInfo?.let { info ->
+        val actions = persistentListOf(
+            MochiDialogAction("稍后", MochiDialogActionRole.Cancel) { updateInfo = null },
+            MochiDialogAction("下载", MochiDialogActionRole.Primary) {
+                updateInfo = null
+                // 有直链就直下 APK，没有就打开 Release 页面
+                openUrl(context, info.apkUrl ?: info.pageUrl)
+            },
+        )
+        ui.feice.mochi.basic.MochiDialog(true, { updateInfo = null }, "发现新版本 ${info.version}", actions) {
+            Text("当前 ${BuildConfig.VERSION_NAME} → 最新 ${info.version}")
+            Text(
+                "下载后直接覆盖安装，课表数据不受影响。",
+                Modifier.padding(top = 8.dp),
+                color = MochiTheme.colorScheme.onSurfaceVariant,
+            )
+            info.notes.lineSequence()
+                .filter { it.isNotBlank() && !it.startsWith("#") }
+                .take(3)
+                .forEach { line ->
+                    Text(
+                        line.trim().take(60),
+                        Modifier.padding(top = 4.dp),
+                        color = MochiTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
         }
     }
 

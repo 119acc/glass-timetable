@@ -25,8 +25,8 @@ android {
         targetSdk = 36
         // 本地开发流水号；打公开版本包时用 -PversionNameOverride=1.0.0 -PversionCodeOverride=22 覆盖，
         // 这样 APK 里显示公开版本号，而仓库里的默认值继续独立递增，互不干扰。
-        versionCode = (project.findProperty("versionCodeOverride") as String?)?.toInt() ?: 21
-        versionName = (project.findProperty("versionNameOverride") as String?) ?: "1.9.9"
+        versionCode = (project.findProperty("versionCodeOverride") as String?)?.toInt() ?: 23
+        versionName = (project.findProperty("versionNameOverride") as String?) ?: "1.10.0"
     }
 
     signingConfigs {

@@ -25,13 +25,13 @@
 | | 用途 | 当前 |
 |---|---|---|
 | 公开版本 | GitHub Release / git tag，从 `v1.0.0` 起独立递增；打出来的 APK 里也写这个号 | `v1.0.0` |
-| 本地开发流水号 | `app/build.gradle.kts` 里的默认 `versionName` / `versionCode`，记录这台机器上的迭代 | `1.9.9` / `21` |
+| 本地开发流水号 | `app/build.gradle.kts` 里的默认 `versionName` / `versionCode`，记录这台机器上的迭代 | `1.10.0` / `23` |
 
 打公开版本包时用参数覆盖（仓库里的默认值保持不变）：
 
 ```bash
 # versionCode 保持单调递增，保证能覆盖安装上一版
-./gradlew :app:assembleRelease -PversionNameOverride=1.0.0 -PversionCodeOverride=22
+./gradlew :app:assembleRelease -PversionNameOverride=1.0.0 -PversionCodeOverride=23
 ```
 
 所以：`v1.1.0` 的 APK 里就写 `1.1.0`，而源码默认版本号继续按本地节奏走，两者互不干扰。
@@ -77,6 +77,7 @@
 - 6 种主题色种子 + 玻璃强度调节 + 减弱动态效果开关。
 - 外观模式：跟随系统 / 浅色 / 深色手动切换。
 - 上课 / 作业截止提醒：`AlarmManager` 精确闹钟，开机后自动重排，提醒提前量可调。
+- 手动**检查更新**：设置 → 关于点一下才请求一次 GitHub Releases，对比版本号后可直接跳下载；不后台轮询、不统计上报。
 - 桌面小组件（Glance）：展示今日课程列表，跟随系统深浅色，点击打开应用，数据变更即时刷新。
 - 液态玻璃背景：缓慢漂移的彩色光斑，所有玻璃卡片与导航栏实时采样模糊。
 - 全局液态玻璃：根层录制壁纸作为 backdrop，课程块、设置页与各页卡片都通过 `LocalMochiBackdrop` 采样它，玻璃里能真正透出背景；课程块另有上缘折射亮线与抬起时的彩色辉光。玻璃强度调到「关闭」时全部回退纯色。
