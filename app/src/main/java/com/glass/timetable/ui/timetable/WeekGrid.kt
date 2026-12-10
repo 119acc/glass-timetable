@@ -54,8 +54,9 @@ import kotlin.math.max
 
 private val TimeColumnWidth = 46.dp
 private val HeaderHeight = 40.dp
-private val RowHeight = 62.dp
-private val BlockGap = 3.dp
+private val DefaultCellHeight = 62.dp
+private val DefaultBlockCorner = 10.dp
+private val DefaultBlockGap = 3.dp
 private val DayCount = 7
 
 /** 周课表分页容器：左右滑动切换周，一次只翻一周。 */
@@ -71,6 +72,12 @@ fun WeekPager(
     modifier: Modifier = Modifier,
     cancellations: List<CourseCancellation> = emptyList(),
     reschedules: List<CourseReschedule> = emptyList(),
+    cellHeight: Dp = DefaultCellHeight,
+    blockCorner: Dp = DefaultBlockCorner,
+    blockGap: Dp = DefaultBlockGap,
+    blockAlpha: Float = 1f,
+    showClassroom: Boolean = true,
+    showTeacher: Boolean = true,
 ) {
     val maxPeriod = max(
         periods.maxOfOrNull { it.number } ?: 10,
@@ -78,7 +85,7 @@ fun WeekPager(
     ).coerceAtLeast(1)
     HorizontalPager(
         state = pagerState,
-        modifier = modifier.fillMaxWidth().height(HeaderHeight + RowHeight * maxPeriod),
+        modifier = modifier.fillMaxWidth().height(HeaderHeight + cellHeight * maxPeriod),
         beyondViewportPageCount = 1,
         // 一次手势最多翻一周，避免快速一划跨好几周找不到位置
         flingBehavior = PagerDefaults.flingBehavior(
@@ -95,6 +102,12 @@ fun WeekPager(
             onCourseClick = onCourseClick,
             canceledCourseIds = cancellations.filter { it.week == page + 1 }.map { it.courseId }.toSet(),
             reschedules = reschedules.filter { it.week == page + 1 },
+            cellHeight = cellHeight,
+            blockCorner = blockCorner,
+            blockGap = blockGap,
+            blockAlpha = blockAlpha,
+            showClassroom = showClassroom,
+            showTeacher = showTeacher,
         )
     }
 }
@@ -170,6 +183,12 @@ fun WeekGrid(
     modifier: Modifier = Modifier,
     canceledCourseIds: Set<Long> = emptySet(),
     reschedules: List<CourseReschedule> = emptyList(),
+    cellHeight: Dp = DefaultCellHeight,
+    blockCorner: Dp = DefaultBlockCorner,
+    blockGap: Dp = DefaultBlockGap,
+    blockAlpha: Float = 1f,
+    showClassroom: Boolean = true,
+    showTeacher: Boolean = true,
 ) {
     val maxPeriod = max(
         periods.maxOfOrNull { it.number } ?: 10,
@@ -224,14 +243,14 @@ fun WeekGrid(
         }
 
         // ── 网格：节次列 + 一个 Layout 摆所有课程块 ──
-        Row(Modifier.fillMaxWidth().height(RowHeight * maxPeriod)) {
+        Row(Modifier.fillMaxWidth().height(cellHeight * maxPeriod)) {
             // 节次列：显示节号 + 起止时间
             Column(Modifier.width(TimeColumnWidth)) {
                 for (p in 1..maxPeriod) {
                     val period = periods.firstOrNull { it.number == p }
                     Column(
                         Modifier
-                            .height(RowHeight)
+                            .height(cellHeight)
                             .padding(start = 6.dp, top = 5.dp),
                     ) {
                         Text(
@@ -260,7 +279,7 @@ fun WeekGrid(
             Box(
                 Modifier
                     .weight(1f)
-                    .height(RowHeight * maxPeriod)
+                    .height(cellHeight * maxPeriod)
                     .drawBehind {
                         val dayWidth = size.width / DayCount
                         // 竖向实线（含最左、最右）
@@ -271,7 +290,7 @@ fun WeekGrid(
                         // 横向虚线
                         val dash = PathEffect.dashPathEffect(floatArrayOf(9f, 9f), 0f)
                         for (i in 1..maxPeriod) {
-                            val y = i * RowHeight.toPx()
+                            val y = i * cellHeight.toPx()
                             drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f, pathEffect = dash)
                         }
                     },
@@ -280,12 +299,12 @@ fun WeekGrid(
                 // 点到课程时由上面的卡片消费，点到空白才落到这一层。
                 Column {
                     for (p in 1..maxPeriod) {
-                        Row(Modifier.fillMaxWidth().height(RowHeight)) {
+                        Row(Modifier.fillMaxWidth().height(cellHeight)) {
                             for (wd in 1..DayCount) {
                                 Box(
                                     Modifier
                                         .weight(1f)
-                                        .height(RowHeight)
+                                        .height(cellHeight)
                                         .clickable { onCellClick(wd, p) },
                                 )
                             }
@@ -299,6 +318,11 @@ fun WeekGrid(
                                 course = block.course,
                                 adjusted = block.adjusted,
                                 span = block.span,
+                                corner = blockCorner,
+                                gap = blockGap,
+                                alpha = blockAlpha,
+                                showClassroom = showClassroom,
+                                showTeacher = showTeacher,
                                 onClick = { onCourseClick(block.course) },
                             )
                         }
@@ -310,7 +334,7 @@ fun WeekGrid(
                         measurable.measure(
                             Constraints.fixed(
                                 width = (dayWidth / block.subCount).toInt(),
-                                height = (RowHeight * block.span).toPx().toInt(),
+                                height = (cellHeight * block.span).toPx().toInt(),
                             )
                         )
                     }
@@ -319,7 +343,7 @@ fun WeekGrid(
                             val block = blocks[index]
                             placeable.placeRelative(
                                 x = ((block.day - 1) * dayWidth + block.subIndex * dayWidth / block.subCount).toInt(),
-                                y = (RowHeight * (block.start - 1)).toPx().toInt(),
+                                y = (cellHeight * (block.start - 1)).toPx().toInt(),
                             )
                         }
                     }
@@ -334,20 +358,25 @@ private fun CourseBlock(
     course: Course,
     adjusted: Boolean,
     span: Int,
+    corner: Dp,
+    gap: Dp,
+    alpha: Float,
+    showClassroom: Boolean,
+    showTeacher: Boolean,
     onClick: () -> Unit,
 ) {
     val tint = if (course.color != 0) Color(course.color) else MochiTheme.colorScheme.primary
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(corner)
     Box(
         Modifier
-            .padding(BlockGap)
+            .padding(gap)
             .clip(shape)
             .background(
                 Brush.verticalGradient(
-                    listOf(tint.copy(alpha = 0.42f), tint.copy(alpha = 0.26f)),
+                    listOf(tint.copy(alpha = 0.42f * alpha), tint.copy(alpha = 0.26f * alpha)),
                 ),
             )
-            .border(1.dp, tint.copy(alpha = 0.55f), shape)
+            .border(1.dp, tint.copy(alpha = 0.55f * alpha), shape)
             .clickable(onClick = onClick),
     ) {
         // 顶部色条：拾光 / MySchedule 都用一条实色把课程块从网格里立起来
@@ -355,7 +384,7 @@ private fun CourseBlock(
             Modifier
                 .fillMaxWidth()
                 .height(3.dp)
-                .background(tint),
+                .background(tint.copy(alpha = alpha)),
         )
         Column(
             Modifier
@@ -363,7 +392,7 @@ private fun CourseBlock(
                 .padding(horizontal = 5.dp, vertical = 4.dp),
         ) {
             Text(
-                text = if (course.classroom.isBlank()) course.name else "${course.name}@${course.classroom}",
+                text = if (!showClassroom || course.classroom.isBlank()) course.name else "${course.name}@${course.classroom}",
                 color = MochiTheme.colorScheme.onSurface,
                 fontSize = if (span <= 1) 10.sp else 11.sp,
                 lineHeight = if (span <= 1) 12.sp else 14.sp,
@@ -371,7 +400,7 @@ private fun CourseBlock(
                 maxLines = if (span <= 1) 2 else 8,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (span >= 2 && course.teacher.isNotBlank()) {
+            if (showTeacher && span >= 2 && course.teacher.isNotBlank()) {
                 Text(
                     course.teacher,
                     color = MochiTheme.colorScheme.onSurfaceVariant,

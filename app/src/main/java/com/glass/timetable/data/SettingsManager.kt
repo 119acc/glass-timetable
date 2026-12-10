@@ -36,6 +36,33 @@ class SettingsManager(context: Context) {
     private val _seeded = MutableStateFlow(prefs.getBoolean(KEY_SEEDED, false))
     val seeded: StateFlow<Boolean> = _seeded.asStateFlow()
 
+    // —— 课表外观（参考拾光课程表的个性化配置）——
+    /** 单节次高度，dp */
+    private val _cellHeight = MutableStateFlow(prefs.getInt(KEY_CELL_HEIGHT, 62))
+    val cellHeight: StateFlow<Int> = _cellHeight.asStateFlow()
+
+    /** 课程块圆角，dp */
+    private val _blockCorner = MutableStateFlow(prefs.getInt(KEY_BLOCK_CORNER, 10))
+    val blockCorner: StateFlow<Int> = _blockCorner.asStateFlow()
+
+    /** 课程块与格线的间距，dp */
+    private val _blockGap = MutableStateFlow(prefs.getInt(KEY_BLOCK_GAP, 3))
+    val blockGap: StateFlow<Int> = _blockGap.asStateFlow()
+
+    /** 课程块不透明度，百分比 50..100 */
+    private val _blockAlpha = MutableStateFlow(prefs.getInt(KEY_BLOCK_ALPHA, 100))
+    val blockAlpha: StateFlow<Int> = _blockAlpha.asStateFlow()
+
+    private val _showClassroom = MutableStateFlow(prefs.getBoolean(KEY_SHOW_CLASSROOM, true))
+    val showClassroom: StateFlow<Boolean> = _showClassroom.asStateFlow()
+
+    private val _showTeacher = MutableStateFlow(prefs.getBoolean(KEY_SHOW_TEACHER, true))
+    val showTeacher: StateFlow<Boolean> = _showTeacher.asStateFlow()
+
+    /** 壁纸预设：0=极光(默认) 1=暖霞 2=冷海 3=纯色 */
+    private val _wallpaper = MutableStateFlow(prefs.getInt(KEY_WALLPAPER, 0))
+    val wallpaper: StateFlow<Int> = _wallpaper.asStateFlow()
+
     fun setTheme(index: Int) = set(KEY_THEME, index) { _themeIndex.value = it }
     fun setThemeMode(mode: Int) = set(KEY_THEME_MODE, mode.coerceIn(0, 2)) { _themeMode.value = it }
     fun setGlassStrength(v: Int) = set(KEY_GLASS, v.coerceIn(0, 3)) { _glassStrength.value = it }
@@ -43,6 +70,14 @@ class SettingsManager(context: Context) {
     fun setRemindersEnabled(v: Boolean) = set(KEY_REMINDERS, v) { _remindersEnabled.value = it }
     fun setReduceMotion(v: Boolean) = set(KEY_REDUCE_MOTION, v) { _reduceMotion.value = it }
     fun markSeeded() = set(KEY_SEEDED, true) { _seeded.value = it }
+
+    fun setCellHeight(v: Int) = set(KEY_CELL_HEIGHT, v.coerceIn(46, 84)) { _cellHeight.value = it }
+    fun setBlockCorner(v: Int) = set(KEY_BLOCK_CORNER, v.coerceIn(4, 20)) { _blockCorner.value = it }
+    fun setBlockGap(v: Int) = set(KEY_BLOCK_GAP, v.coerceIn(0, 8)) { _blockGap.value = it }
+    fun setBlockAlpha(v: Int) = set(KEY_BLOCK_ALPHA, v.coerceIn(50, 100)) { _blockAlpha.value = it }
+    fun setShowClassroom(v: Boolean) = set(KEY_SHOW_CLASSROOM, v) { _showClassroom.value = it }
+    fun setShowTeacher(v: Boolean) = set(KEY_SHOW_TEACHER, v) { _showTeacher.value = it }
+    fun setWallpaper(v: Int) = set(KEY_WALLPAPER, v.coerceIn(0, 3)) { _wallpaper.value = it }
 
     private inline fun <T> set(key: String, value: T, apply: (T) -> Unit) {
         prefs.edit().apply {
@@ -65,5 +100,12 @@ class SettingsManager(context: Context) {
         private const val KEY_REMINDERS = "reminders_enabled"
         private const val KEY_REDUCE_MOTION = "reduce_motion"
         private const val KEY_SEEDED = "seeded_v1"
+        private const val KEY_CELL_HEIGHT = "timetable_cell_height"
+        private const val KEY_BLOCK_CORNER = "timetable_block_corner"
+        private const val KEY_BLOCK_GAP = "timetable_block_gap"
+        private const val KEY_BLOCK_ALPHA = "timetable_block_alpha"
+        private const val KEY_SHOW_CLASSROOM = "timetable_show_classroom"
+        private const val KEY_SHOW_TEACHER = "timetable_show_teacher"
+        private const val KEY_WALLPAPER = "wallpaper_preset"
     }
 }

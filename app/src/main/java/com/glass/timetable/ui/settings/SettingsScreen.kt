@@ -90,6 +90,13 @@ private fun SettingsScreen(
     val remindersEnabled by vm.settings.remindersEnabled.collectAsState()
     val reminderLead by vm.settings.reminderLead.collectAsState()
     val activeSemester by vm.activeSemester.collectAsState()
+    val cellHeight by vm.settings.cellHeight.collectAsState()
+    val blockCorner by vm.settings.blockCorner.collectAsState()
+    val blockGap by vm.settings.blockGap.collectAsState()
+    val blockAlpha by vm.settings.blockAlpha.collectAsState()
+    val showClassroom by vm.settings.showClassroom.collectAsState()
+    val showTeacher by vm.settings.showTeacher.collectAsState()
+    val wallpaper by vm.settings.wallpaper.collectAsState()
 
     var pasteState by remember { mutableStateOf<PasteState?>(null) }
     var pendingImport by remember { mutableStateOf<CourseImportResult?>(null) }
@@ -163,6 +170,67 @@ private fun SettingsScreen(
                         chevron = true,
                         onClick = onManageAcademic,
                     )
+                }
+            }
+        }
+
+        // —— 课表外观（参考拾光课程表的个性化配置）——
+        item {
+            MochiListSection(header = "课表外观", footer = "调整后返回课表即可看到效果") {
+                MochiListCard {
+                    MochiListSliderRow(
+                        value = cellHeight.toFloat(),
+                        onValueChange = { vm.settings.setCellHeight(it.toInt()) },
+                        valueRange = 46f..84f,
+                        steps = 9,
+                        title = "节次高度",
+                        valueText = "$cellHeight dp",
+                    )
+                    MochiListSliderRow(
+                        value = blockCorner.toFloat(),
+                        onValueChange = { vm.settings.setBlockCorner(it.toInt()) },
+                        valueRange = 4f..20f,
+                        steps = 4,
+                        title = "课程块圆角",
+                        valueText = "$blockCorner dp",
+                    )
+                    MochiListSliderRow(
+                        value = blockGap.toFloat(),
+                        onValueChange = { vm.settings.setBlockGap(it.toInt()) },
+                        valueRange = 0f..8f,
+                        steps = 4,
+                        title = "课程块间距",
+                        valueText = "$blockGap dp",
+                    )
+                    MochiListSliderRow(
+                        value = blockAlpha.toFloat(),
+                        onValueChange = { vm.settings.setBlockAlpha(it.toInt()) },
+                        valueRange = 50f..100f,
+                        steps = 5,
+                        title = "课程块浓度",
+                        valueText = "$blockAlpha%",
+                    )
+                    MochiListRow(
+                        "课程块显示教室",
+                        trailing = {
+                            MochiSwitch(checked = showClassroom, onCheckedChange = { vm.settings.setShowClassroom(it) })
+                        },
+                    )
+                    MochiListRow(
+                        "课程块显示教师",
+                        trailing = {
+                            MochiSwitch(checked = showTeacher, onCheckedChange = { vm.settings.setShowTeacher(it) })
+                        },
+                    )
+                    MochiListRow("壁纸")
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        MochiSegmentedControl(
+                            selectedIndex = wallpaper,
+                            onSelect = { vm.settings.setWallpaper(it) },
+                            items = persistentListOf("极光", "暖霞", "冷海", "纯色"),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }

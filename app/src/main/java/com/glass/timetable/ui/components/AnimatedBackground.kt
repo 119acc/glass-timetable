@@ -37,12 +37,35 @@ import ui.feice.mochi.theme.MochiTheme
  * - 读取 [LocalMochiReduceMotion]：开启「减弱动态效果」后光斑冻结，背景静止。
  */
 @Composable
-fun AnimatedBackground(modifier: Modifier = Modifier) {
+fun AnimatedBackground(modifier: Modifier = Modifier, preset: Int = 0) {
     val colors = MochiTheme.colorScheme
     val base = colors.background
-    val primary = colors.primary
-    val secondary = colors.secondary
-    val tertiary = colors.tertiary
+    // 壁纸预设只换光斑颜色，不改主题色：主题色继续管按钮和强调，壁纸管氛围
+    val primary: Color
+    val secondary: Color
+    val tertiary: Color
+    when (preset) {
+        1 -> { // 暖霞
+            primary = Color(0xFFFF9F0A)
+            secondary = Color(0xFFFF375F)
+            tertiary = Color(0xFFFFD60A)
+        }
+        2 -> { // 冷海
+            primary = Color(0xFF0A84FF)
+            secondary = Color(0xFF64D2FF)
+            tertiary = Color(0xFF30D158)
+        }
+        3 -> { // 纯色：把光斑关掉，只留底色
+            primary = Color.Transparent
+            secondary = Color.Transparent
+            tertiary = Color.Transparent
+        }
+        else -> { // 极光：跟随主题色
+            primary = colors.primary
+            secondary = colors.secondary
+            tertiary = colors.tertiary
+        }
+    }
     val reduceMotion = LocalMochiReduceMotion.current
     val lifecycle = LocalLifecycleOwner.current
 

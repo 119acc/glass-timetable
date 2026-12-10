@@ -3,6 +3,8 @@ package com.glass.timetable.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,11 +40,12 @@ fun GlassTimetableApp() {
     GlassTimetableTheme(vm) {
         ProvideMochiOverscroll {
             val nav = rememberMochiNavigator("home")
+            val wallpaper by vm.settings.wallpaper.collectAsState()
             Box(Modifier.fillMaxSize()) {
                 // 壁纸只负责被看见，不再录进任何 backdrop。
                 // 之前它被包在根级 mochiBackdropSource 里，每 50ms 漂移一次就把整页重录一遍；
                 // 而 TabScaffold / 标题栏自己已经会录制页面内容，根级这一层纯属重复。
-                AnimatedBackground(Modifier.fillMaxSize())
+                AnimatedBackground(Modifier.fillMaxSize(), preset = wallpaper)
                 // 关掉 NavHost 的整页 windowGlass：浮层玻璃会回退到当前页面的 backdrop
                 // （Mochi 的 overlayBackdropSource 支持 page source），不需要再录一遍整页。
                 MochiNavHost(nav, Modifier.fillMaxSize(), windowGlass = false) { route ->
@@ -107,9 +110,9 @@ private fun HomeTabs(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenG
         state = state,
         behavior = behavior,
         colors = tabColors,
-        // 页面底必须是一层浅色半透明底：完全透明时标签栏的玻璃取样到的是空像素，会被染成深灰。
-        // 提到 90% 表面色，让底部玻璃采样到干净浅色，标签栏不再发脏灰。
-        background = MochiTheme.colorScheme.surface.copy(alpha = 0.90f),
+        // 页面底透明，让壁纸透出来——课表外观里的「壁纸」预设才有意义。
+        // 玻璃标签栏取样的是这一层的页面内容 + 底色，透明时取样到的是壁纸，观感更统一。
+        background = Color.Transparent,
     ) { index ->
         when (index) {
             0 -> TimetableScreen(vm, onOpenSettings)

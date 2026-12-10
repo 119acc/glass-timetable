@@ -56,6 +56,12 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
     val cancellations by vm.cancellations.collectAsState()
     val reschedules by vm.reschedules.collectAsState()
     val currentWeek by vm.currentWeek.collectAsState()
+    val cellHeightDp by vm.settings.cellHeight.collectAsState()
+    val blockCornerDp by vm.settings.blockCorner.collectAsState()
+    val blockGapDp by vm.settings.blockGap.collectAsState()
+    val blockAlpha by vm.settings.blockAlpha.collectAsState()
+    val showClassroom by vm.settings.showClassroom.collectAsState()
+    val showTeacher by vm.settings.showTeacher.collectAsState()
 
     val semId = semester?.id ?: 0L
     val start = semester?.startDate ?: 0L
@@ -183,6 +189,12 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                         semesterStart = start,
                         cancellations = cancellations,
                         reschedules = reschedules,
+                        cellHeight = cellHeightDp.dp,
+                        blockCorner = blockCornerDp.dp,
+                        blockGap = blockGapDp.dp,
+                        blockAlpha = blockAlpha / 100f,
+                        showClassroom = showClassroom,
+                        showTeacher = showTeacher,
                         onCellClick = { wd, p ->
                             editing = Course(
                                 semesterId = semId,
