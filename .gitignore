@@ -37,3 +37,6 @@ Thumbs.db
 
 # Debug UI screenshots (regenerable)
 test_shots/
+
+# 本地导出的安装包
+/dist/

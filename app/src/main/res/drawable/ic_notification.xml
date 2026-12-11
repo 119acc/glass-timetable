@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  通知栏小图标：纯白剪影（系统会按通知栏前景色重新着色，所以这里不能带任何彩色）。
+  造型取日历：上方两条装订柱 + 一条表头 + 一块表身，中间留一道缝把「表头/表身」分开，
+  24dp 下也能一眼认出是日历，而不是和系统自带的 ic_menu_my_calendar 一样糊成一团。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- 左装订柱 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M6.1,2.2 H6.9 A1.1,1.1 0 0 1 8,3.3 V6 H5 V3.3 A1.1,1.1 0 0 1 6.1,2.2 Z" />
+
+    <!-- 右装订柱 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M17.1,2.2 H17.9 A1.1,1.1 0 0 1 19,3.3 V6 H16 V3.3 A1.1,1.1 0 0 1 17.1,2.2 Z" />
+
+    <!-- 表头 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5,5 H19 A2,2 0 0 1 21,7 V8.6 A2,2 0 0 1 19,10.6 H5 A2,2 0 0 1 3,8.6 V7 A2,2 0 0 1 5,5 Z" />
+
+    <!-- 表身 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5,12.4 H19 A2,2 0 0 1 21,14.4 V19 A2,2 0 0 1 19,21 H5 A2,2 0 0 1 3,19 V14.4 A2,2 0 0 1 5,12.4 Z" />
+</vector>

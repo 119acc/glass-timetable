@@ -14,11 +14,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,11 +39,14 @@ import androidx.compose.ui.unit.sp
 import android.widget.Toast
 import com.glass.timetable.data.CourseConflicts
 import com.glass.timetable.data.WeekUtils
+import com.glass.timetable.ui.theme.LocalGlassFrozen
 import com.glass.timetable.data.entity.Course
 import com.glass.timetable.ui.components.EmptyState
 import com.glass.timetable.ui.components.shareTimetableImage
 import com.glass.timetable.viewmodel.TimetableViewModel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiIconButton
@@ -58,6 +64,25 @@ private val WeekScrollSpec = spring<Float>(
     visibilityThreshold = 0.5f,
 )
 
+/**
+ * 左右翻周期间把玻璃切成实色渲染。
+ *
+ * 三页网格同时在屏幕上移动时，每个课程块、每张卡片都是一次离屏采样 + shader，
+ * 横向拖拽的手感就是被这些采样磨钝的；冻结后这些成本直接归零。
+ *
+ * 单独立一个函数的原因：`isScrollInProgress` 只在这里被读到，
+ * 所以「开始滑 / 滑完」只会让这个包装重组，不会连带整页状态重走一遍。
+ */
+@Composable
+private fun FreezeGlassWhilePagerScrolls(
+    pagerState: androidx.compose.foundation.pager.PagerState,
+    content: @Composable () -> Unit,
+) {
+    val outer = LocalGlassFrozen.current
+    val scrolling = pagerState.isScrollInProgress
+    CompositionLocalProvider(LocalGlassFrozen provides (outer || scrolling), content = content)
+}
+
 @Composable
 fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
     val semester by vm.activeSemester.collectAsState()
@@ -67,6 +92,10 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
     val reschedules by vm.reschedules.collectAsState()
     val currentWeek by vm.currentWeek.collectAsState()
     val style by vm.settings.gridStyle.collectAsState()
+    // 数据库第一次查询回来了没有。没回来之前什么都不画 ——
+    // 所有列表流的初始值都是 empty，直接画就会先闪一遍「还没有学期 / 还没有课程」，
+    // 冷启动时能看见半秒的错误状态，比空着更难受。
+    val ready by vm.ready.collectAsState()
 
     val semId = semester?.id ?: 0L
     val start = semester?.startDate ?: 0L
@@ -76,10 +105,16 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
     val scope = rememberCoroutineScope()
     val timetableLayer = rememberGraphicsLayer()
 
-    val pagerState = rememberPagerState(
-        initialPage = (currentWeek - 1).coerceAtLeast(0),
-        pageCount = { totalWeeks.coerceAtLeast(1) },
-    )
+    // ready 之前 currentWeek 还是 initialValue=1，pager 若此刻创建会锁死在第 1 周，
+    // 等数据到了再 scrollToPage 就有一帧「第 1 周 → 本周」的跳变。
+    // ready 翻转时重建 pager，initialPage 直接用已经算好的本周，第一眼就是本周。
+    // ready 之后不再变化，用户手动翻的周次不会被重置。
+    val pagerState = key(ready) {
+        rememberPagerState(
+            initialPage = (currentWeek - 1).coerceAtLeast(0),
+            pageCount = { totalWeeks.coerceAtLeast(1) },
+        )
+    }
     // 学期 / 当前周加载完成后跳到本周；用户滑动只改变 pager，不会被反向重置。
     LaunchedEffect(currentWeek, totalWeeks) {
         val target = (currentWeek - 1).coerceIn(0, totalWeeks.coerceAtLeast(1) - 1)
@@ -95,6 +130,21 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
     var detail by remember { mutableStateOf<Course?>(null) }
     // 长按周胶囊 → 快捷跳周面板
     var quickPick by remember { mutableStateOf(false) }
+    // 导出课表图片用的离屏图层。**只在分享那一瞬间录制**：
+    // 每帧都 record 整片网格，是上下滑动「发涩」的主要来源之一
+    // （一屏十几块玻璃 + 整页内容每帧重录一遍）。
+    var capturing by remember { mutableStateOf(false) }
+    // 真等久了（冷启动开库）才出转圈：正常情况下 ready 一两帧就到了，
+    // 立刻画转圈反而会闪一下。
+    var slowLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(ready) {
+        if (!ready) {
+            delay(220)
+            if (!ready) slowLoading = true
+        } else {
+            slowLoading = false
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
         MochiLazyCompactTitleScaffold(
@@ -106,7 +156,16 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
             actions = {
                 MochiIconButton(
                     enabled = semester != null && courses.isNotEmpty(),
-                    onClick = { scope.launch { shareTimetableImage(context, timetableLayer) } },
+                    onClick = {
+                        scope.launch {
+                            capturing = true
+                            // 等两帧：第一帧把内容录进图层，第二帧确保录制完成
+                            withFrameNanos { }
+                            withFrameNanos { }
+                            shareTimetableImage(context, timetableLayer)
+                            capturing = false
+                        }
+                    },
                 ) {
                     MochiIonicon("share", tint = MochiTheme.colorScheme.onSurface)
                 }
@@ -116,41 +175,70 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
             },
         ) {
             item {
-                WeekSwitcher(
-                    shownWeek = shownWeek,
-                    currentWeek = currentWeek,
-                    totalWeeks = totalWeeks,
-                    offsetFraction = { pagerState.currentPageOffsetFraction },
-                    onPrev = {
-                        scope.launch { pagerState.animateScrollToPage((shownWeek - 2).coerceAtLeast(0), animationSpec = WeekScrollSpec) }
-                    },
-                    onNext = {
-                        scope.launch {
-                            pagerState.animateScrollToPage(
-                                shownWeek.coerceAtMost(totalWeeks - 1),
-                                animationSpec = WeekScrollSpec,
-                            )
-                        }
-                    },
-                    onToday = {
-                        scope.launch {
-                            pagerState.animateScrollToPage((currentWeek - 1).coerceAtLeast(0), animationSpec = WeekScrollSpec)
-                        }
-                    },
-                    onLongPress = { quickPick = true },
-                )
+                // 数据没到之前占住同样的高度（周胶囊 46dp + 上下 2dp），
+                // 免得内容出现时整页往下跳一格。
+                if (!ready) {
+                    Spacer(Modifier.height(50.dp))
+                } else {
+                    WeekSwitcher(
+                        shownWeek = shownWeek,
+                        currentWeek = currentWeek,
+                        totalWeeks = totalWeeks,
+                        offsetFraction = { pagerState.currentPageOffsetFraction },
+                        onPrev = {
+                            scope.launch { pagerState.animateScrollToPage((shownWeek - 2).coerceAtLeast(0), animationSpec = WeekScrollSpec) }
+                        },
+                        onNext = {
+                            scope.launch {
+                                pagerState.animateScrollToPage(
+                                    shownWeek.coerceAtMost(totalWeeks - 1),
+                                    animationSpec = WeekScrollSpec,
+                                )
+                            }
+                        },
+                        onToday = {
+                            scope.launch {
+                                pagerState.animateScrollToPage((currentWeek - 1).coerceAtLeast(0), animationSpec = WeekScrollSpec)
+                            }
+                        },
+                        onLongPress = { quickPick = true },
+                    )
+                }
             }
 
-            if (semester == null) {
+            if (!ready) {
+                // 等数据库第一轮查询：先空着，等久了才出转圈（见上面的 slowLoading）
+                if (slowLoading) {
+                    item {
+                        Box(
+                            Modifier.fillMaxWidth().height(220.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MochiActivityIndicator()
+                        }
+                    }
+                }
+            } else if (semester == null) {
                 item { EmptyState("还没有学期，去设置里导入或新建吧") }
             } else {
                 item {
                     Box(
                         Modifier.fillMaxWidth().drawWithContent {
-                            timetableLayer.record { this@drawWithContent.drawContent() }
-                            drawLayer(timetableLayer)
+                            if (capturing) {
+                                timetableLayer.record { this@drawWithContent.drawContent() }
+                                drawLayer(timetableLayer)
+                            } else {
+                                drawContent()
+                            }
                         }
                     ) {
+                        // 翻周的过程中冻结玻璃：三页网格同时在动，每个课程块都是一次离屏采样 +
+                        // shader，横向拖拽会被这些采样拖住（就是「滑起来发涩」的手感）。
+                        // 冻结期间改画实色，落位后立刻恢复玻璃 —— 采样成本从每帧十几次降到 0。
+                        //
+                        // 单独包一层：`isScrollInProgress` 的读取被关在这个小函数里，
+                        // 滑动开始/结束只会重组这个小包装，不会把整个课表页（含四个弹窗的状态）重走一遍。
+                        FreezeGlassWhilePagerScrolls(pagerState) {
                         WeekPager(
                             courses = courses,
                             periods = periods,
@@ -194,6 +282,7 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                                 detail = courses.firstOrNull { it.id == clicked.id } ?: clicked
                             },
                         )
+                        }
                         // 整学期还没有任何课程时，在网格中央给一条轻量引导（不拦截点击，点空格仍可添加）。
                         if (courses.isEmpty()) {
                             MochiGlassSurface(

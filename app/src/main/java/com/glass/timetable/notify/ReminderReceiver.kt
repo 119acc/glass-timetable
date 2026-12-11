@@ -7,6 +7,10 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.glass.timetable.GlassApp
 import com.glass.timetable.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlin.random.Random
 
 /** 接收 AlarmManager 唤醒，弹出课程 / 作业提醒通知。 */
@@ -29,7 +33,7 @@ class ReminderReceiver : BroadcastReceiver() {
         )
 
         val notif = NotificationCompat.Builder(context, ReminderScheduler.CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
+            .setSmallIcon(com.glass.timetable.R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -45,6 +49,19 @@ class ReminderReceiver : BroadcastReceiver() {
         }
 
         // 当前提醒已经消费，立即排入该课程的下一次发生及最新作业/考试。
-        app?.reminderScheduler?.rescheduleAsync()
+        //
+        // 这里必须 goAsync()：进程多半是被这条闹钟才拉起来的，onReceive 返回后系统
+        // 几秒内就可能把它回收，而重排要做几次 Room 查询。不做 async 的话，第一声提醒
+        // 之后链条就断了 —— 表现就是「第一次之后再也不提醒」，也是「提醒没有效果」的来源之一。
+        val pendingResult = goAsync()
+        val scheduler = app?.reminderScheduler
+        if (scheduler == null) {
+            pendingResult.finish()
+            return
+        }
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            runCatching { scheduler.reschedule() }
+            pendingResult.finish()
+        }
     }
 }

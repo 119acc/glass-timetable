@@ -14,7 +14,7 @@
 - 12 组颜色池、尺寸、边框三态、对齐、背景图可调，改一项即时生效
 - 今日、作业 / 考试、统计与 GPA
 - 备份恢复、CSV 导入、ICS 导出、课表导图片、兼容拾光 JSON、教务一键导入
-- 上课与作业提醒、桌面小组件
+- 上课 / 作业 / 考试三路独立提醒，各自设提前量，可发一条测试提醒；桌面小组件
 - 设置里手动「检查更新」，不后台联网
 
 ## 开源模块
@@ -45,12 +45,14 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 打公开版本包（版本号用参数覆盖，见下）：
 
 ```bash
-./gradlew :app:assembleRelease -PversionNameOverride=1.0.0 -PversionCodeOverride=24
+./gradlew :app:assembleRelease -PversionNameOverride=1.1.0 -PversionCodeOverride=24
 ```
 
 ## 版本号
 
-公开版本（tag / Release）和本地开发流水号分开计数，互不干扰：当前公开版 `v1.0.0`，源码默认 `1.10.1 / 24`。
+公开版本（tag / Release）和源码默认的开发版本号分开计数，互不干扰：当前公开版 `v1.1.0`，源码默认 `1.10.3 / 26`。
+
+用户看到的版本号只来自 Release 页；仓库里的 `1.10.x` 是开发过程中的计数，不对外。
 
 ## 隐私
 

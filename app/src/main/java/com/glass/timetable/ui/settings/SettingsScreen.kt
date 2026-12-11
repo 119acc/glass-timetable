@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,9 +41,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.glass.timetable.BuildConfig
 import com.glass.timetable.data.AcademicParser
 import com.glass.timetable.data.CourseImportResult
@@ -96,8 +101,13 @@ private fun SettingsScreen(
     val themeIndex by vm.settings.themeIndex.collectAsState()
     val themeMode by vm.settings.themeMode.collectAsState()
     val glassStrength by vm.settings.glassStrength.collectAsState()
-    val remindersEnabled by vm.settings.remindersEnabled.collectAsState()
-    val reminderLead by vm.settings.reminderLead.collectAsState()
+    val classRemindersEnabled by vm.settings.classRemindersEnabled.collectAsState()
+    val classReminderLead by vm.settings.classReminderLead.collectAsState()
+    val homeworkRemindersEnabled by vm.settings.homeworkRemindersEnabled.collectAsState()
+    val homeworkReminderLead by vm.settings.homeworkReminderLead.collectAsState()
+    val examRemindersEnabled by vm.settings.examRemindersEnabled.collectAsState()
+    val examReminderLead by vm.settings.examReminderLead.collectAsState()
+    val reminderNext by vm.reminderNext.collectAsState()
     val activeSemester by vm.activeSemester.collectAsState()
 
     var pasteState by remember { mutableStateOf<PasteState?>(null) }
@@ -156,9 +166,29 @@ private fun SettingsScreen(
         ActivityResultContracts.CreateDocument("text/calendar")
     ) { uri -> uri?.let { saveTo(it) { vm.exportCalendar() } } }
 
-    val notifEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
-    val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-        (context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true)
+    // 这两个都是 binder 调用（问 NotificationManager 要开关状态、问 AlarmManager 要精确闹钟权限），
+    // 直接写在组合里等于「每次重组都跨进程问一次」—— 设置页滑一下滑杆、拨一个开关就会重组好几次，
+    // 一开页面的那几帧正好撞在一起，观感就是「打开设置有点卡」。
+    // 改成只在进入页面和从系统设置返回时各问一次。
+    var notifEnabled by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
+    var canExact by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                (context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true),
+        )
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notifEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+                canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                    (context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     MochiLazyLargeTitleScaffold(
         background = Color.Transparent,
@@ -234,26 +264,82 @@ private fun SettingsScreen(
 
         // —— 提醒 ——
         item {
-            MochiListSection(header = "提醒") {
+            val reschedule = { vm.triggerReminderReschedule() }
+            MochiListSection(
+                header = "提醒",
+                footer = "三类提醒互相独立。上课按分钟算（临出门），作业和考试按小时算（留出真正能动手的时间）。",
+            ) {
                 GlassListCard {
-                    MochiListRow(
-                        "上课 / 作业提醒",
-                        trailing = {
-                            MochiSwitch(checked = remindersEnabled, onCheckedChange = {
-                                vm.settings.setRemindersEnabled(it)
-                                vm.triggerReminderReschedule()
-                            })
+                    ReminderGroup(
+                        title = "上课提醒",
+                        subtitle = "课前提醒这节课在哪、几点上",
+                        enabled = classRemindersEnabled,
+                        onToggle = {
+                            vm.settings.setClassRemindersEnabled(it)
+                            reschedule()
                         },
+                    ) {
+                        // 上课是分钟级的事：滑杆比选项更合适（10 / 20 / 30 分钟都有意义）
+                        StyleSliderRow(
+                            title = "提前",
+                            value = classReminderLead.toFloat(),
+                            valueRange = 0f..120f,
+                            steps = 11,
+                            valueText = if (classReminderLead == 0) "上课时" else "$classReminderLead 分钟",
+                            onValueChange = { vm.settings.setClassReminderLead(it.toInt()) },
+                            onValueChangeFinished = reschedule,
+                        )
+                    }
+                    ReminderGroup(
+                        title = "作业提醒",
+                        subtitle = "截止前留出能动手的时间",
+                        enabled = homeworkRemindersEnabled,
+                        onToggle = {
+                            vm.settings.setHomeworkRemindersEnabled(it)
+                            reschedule()
+                        },
+                    ) {
+                        ReminderLeadChoice(
+                            selected = homeworkReminderLead,
+                            onSelect = {
+                                vm.settings.setHomeworkReminderLead(it)
+                                reschedule()
+                            },
+                        )
+                    }
+                    ReminderGroup(
+                        title = "考试提醒",
+                        subtitle = "开考前提醒考场和场次",
+                        enabled = examRemindersEnabled,
+                        onToggle = {
+                            vm.settings.setExamRemindersEnabled(it)
+                            reschedule()
+                        },
+                    ) {
+                        ReminderLeadChoice(
+                            selected = examReminderLead,
+                            onSelect = {
+                                vm.settings.setExamReminderLead(it)
+                                reschedule()
+                            },
+                        )
+                    }
+                    // 开了开关却完全看不到任何反馈，是「提醒没有效果」最常见的那种困惑：
+                    // 排上了没有？下一次什么时候响？这里直接摊开说。
+                    MochiListRow(
+                        "下一条提醒",
+                        subtitle = reminderNext?.let { "${reminderTimeText(it.triggerAt)} · ${it.title}" }
+                            ?: "没有可提醒的内容（三类都关了、或学期已结束）",
                     )
-                    StyleSliderRow(
-                        title = "提前提醒",
-                        value = reminderLead.toFloat(),
-                        valueRange = 0f..120f,
-                        steps = 11,
-                        valueText = if (reminderLead == 0) "上课时" else "$reminderLead 分钟",
-                        onValueChange = { vm.settings.setReminderLead(it.toInt()) },
-                        onValueChangeFinished = { vm.triggerReminderReschedule() },
-                    )
+                    MochiListButton("发送一条测试提醒", onClick = {
+                        if (!notifEnabled) {
+                            toast(context, "请先开启通知权限")
+                            openAppNotificationSettings(context)
+                        } else {
+                            vm.sendTestReminder()
+                            toast(context, "3 秒后应收到通知，没收到就点下面的权限项检查")
+                        }
+                    })
                     if (!notifEnabled) {
                         MochiListRow(
                             "开启通知权限",
@@ -365,11 +451,56 @@ private fun SettingsScreen(
                 }
             }
         }
+        // 作者与反馈：一行小字，不再各占一个整行 —— QQ 号本身只有 10 个字符，
+        // 给它一条两行的列表行，信息密度和视觉重量完全不对等。
+        item {
+            Column(
+                Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "作者 119acc",
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { openUrl(context, "https://github.com/119acc") }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        color = MochiTheme.colorScheme.primary,
+                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                    )
+                    Text(
+                        "·",
+                        Modifier.padding(horizontal = 7.dp),
+                        color = MochiTheme.colorScheme.onSurfaceVariant,
+                        style = TextStyle(fontSize = 13.sp),
+                    )
+                    Text(
+                        "QQ 2062159055",
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable {
+                                copyToClipboard(context, "2062159055")
+                                toast(context, "QQ 号已复制")
+                            }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        color = MochiTheme.colorScheme.primary,
+                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                    )
+                }
+                Text(
+                    "点作者名打开 GitHub，点 QQ 号复制",
+                    Modifier.padding(top = 3.dp),
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                    style = TextStyle(fontSize = 11.sp),
+                )
+            }
+        }
         item {
             Text(
                 "Made with Liquid Glass ✦ 本地优先 · 无账号 · 无广告",
-                Modifier.padding(16.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 color = MochiTheme.colorScheme.onSurfaceVariant,
+                style = TextStyle(fontSize = 12.sp, textAlign = TextAlign.Center),
             )
         }
         item { Spacer(Modifier.height(32.dp)) }
@@ -494,6 +625,12 @@ private fun SettingsScreen(
             LicenseLine("拾光课程表", "Apache-2.0 参照")
             LicenseLine("拾光教务适配脚本", "MIT 运行期拉取")
             Text(
+                "致敬：Mochi Compose（feice11）提供了整套液态玻璃与动效；拾光课程表（ShiGuangSchedule）公开了课程表样式体系与数据格式。没有这些开源项目，就没有这个 App。",
+                Modifier.padding(top = 10.dp),
+                color = MochiTheme.colorScheme.onSurfaceVariant,
+                style = TextStyle(fontSize = 12.sp),
+            )
+            Text(
                 "与 Apple Inc.、拾光课程表均无隶属关系，未使用 Apple 素材与字体。",
                 Modifier.padding(top = 10.dp),
                 color = MochiTheme.colorScheme.onSurfaceVariant,
@@ -595,6 +732,52 @@ private suspend fun readText(context: Context, uri: Uri): String = withContext(D
     }.getOrDefault("")
 }
 
+/**
+ * 一条提醒的「开关 + 参数」。三路提醒结构一样，抽出来免得三份代码各自漂移。
+ *
+ * 关掉时把参数区一起收起来：留一个当前用不到的控件在列表里，只会让人以为它还在生效。
+ */
+@Composable
+private fun ReminderGroup(
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    MochiListRow(
+        title,
+        subtitle = if (enabled) subtitle else "已关闭",
+        trailing = { MochiSwitch(checked = enabled, onCheckedChange = onToggle) },
+    )
+    if (enabled) content()
+}
+
+/** 作业 / 考试的提前量档位（分钟）。这两类按小时算，「30 分钟前提醒交作业」才有意义。 */
+private val LeadChoices = listOf(30, 60, 180, 1440)
+private val LeadChoiceLabels = persistentListOf("30 分钟", "1 小时", "3 小时", "1 天")
+
+/**
+ * 粗粒度提前量选档。
+ *
+ * 这里**故意不用滑杆**：作业/考试跨度是「半小时到一天」，映射到 0~1440 的滑杆上，
+ * 默认的「1 小时」会贴在轨道最左边，看着像「几乎没设」，拖动又很难停在想要的位置。
+ * 四个档位一眼看全、一点就到，才是这类粗量该有的形状。
+ */
+@Composable
+private fun ReminderLeadChoice(selected: Int, onSelect: (Int) -> Unit) {
+    // 老存档里可能是任意分钟数（比如 45），取最接近的一档来显示，不修改原值
+    val index = LeadChoices.indices.minByOrNull { kotlin.math.abs(LeadChoices[it] - selected) } ?: 1
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        MochiSegmentedControl(
+            selectedIndex = index,
+            onSelect = { onSelect(LeadChoices[it]) },
+            items = LeadChoiceLabels,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
 private suspend fun writeText(context: Context, uri: Uri, content: String): Boolean = withContext(Dispatchers.IO) {
     runCatching {
         val stream = context.contentResolver.openOutputStream(uri) ?: return@runCatching false
@@ -605,6 +788,27 @@ private suspend fun writeText(context: Context, uri: Uri, content: String): Bool
 
 private fun toast(context: Context, msg: String) =
     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+
+/**
+ * 「下一条提醒」的时间文案：今天 / 明天 / 本周内的星期几 / 更远的月日 + HH:mm。
+ *
+ * 不用绝对日期是因为大多数人只关心「还有多久」：写成「12月12日 周六 08:50」，
+ * 还得自己心算今天几号、差几天。
+ */
+private fun reminderTimeText(at: Long): String {
+    val c = java.util.Calendar.getInstance().apply { timeInMillis = at }
+    val hm = String.format(java.util.Locale.CHINA, "%02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE))
+    val today = com.glass.timetable.data.WeekUtils.startOfDay(System.currentTimeMillis())
+    val target = com.glass.timetable.data.WeekUtils.startOfDay(at)
+    val days = ((target - today) / 86_400_000L).toInt()
+    val day = when {
+        days <= 0 -> "今天"
+        days == 1 -> "明天"
+        days < 7 -> com.glass.timetable.data.WeekUtils.dayName(com.glass.timetable.data.WeekUtils.weekdayOf(at))
+        else -> com.glass.timetable.data.WeekUtils.dateText(at)
+    }
+    return "$day $hm"
+}
 
 private fun openAppNotificationSettings(context: Context) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -648,4 +852,9 @@ private fun LicenseLine(name: String, license: String) {
             style = TextStyle(fontSize = 13.sp),
         )
     }
+}
+
+private fun copyToClipboard(context: Context, text: String) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+    cm?.setPrimaryClip(android.content.ClipData.newPlainText("text", text))
 }

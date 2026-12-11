@@ -30,11 +30,42 @@ class SettingsManager(context: Context) {
     private val _glassStrength = MutableStateFlow(prefs.getInt(KEY_GLASS, 2)) // 0..3
     val glassStrength: StateFlow<Int> = _glassStrength.asStateFlow()
 
-    private val _reminderLead = MutableStateFlow(prefs.getInt(KEY_REMINDER_LEAD, 10)) // 分钟
-    val reminderLead: StateFlow<Int> = _reminderLead.asStateFlow()
+    // —— 提醒：上课 / 作业 / 考试三路独立 ——
+    //
+    // 以前只有一个总开关 + 一个「提前 N 分钟」，而这三类提醒的时间尺度完全不同：
+    // 上课要「还有 10 分钟，该走了」，作业是「今天到期」，考试是「一小时后开考」。
+    // 共用一个值的结果就是作业提醒永远形同虚设（10 分钟前提醒交作业没有意义）。
+    // 老存档没有新键时回落到旧键的值，用户之前的开关状态不会丢。
+    private val legacyRemindersEnabled = prefs.getBoolean(KEY_REMINDERS, true)
+    private val legacyReminderLead = prefs.getInt(KEY_REMINDER_LEAD, 10)
 
-    private val _remindersEnabled = MutableStateFlow(prefs.getBoolean(KEY_REMINDERS, true))
-    val remindersEnabled: StateFlow<Boolean> = _remindersEnabled.asStateFlow()
+    private val _classRemindersEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_CLASS_REMINDERS, legacyRemindersEnabled),
+    )
+    val classRemindersEnabled: StateFlow<Boolean> = _classRemindersEnabled.asStateFlow()
+
+    private val _classReminderLead = MutableStateFlow(
+        prefs.getInt(KEY_CLASS_LEAD, legacyReminderLead),
+    )
+    val classReminderLead: StateFlow<Int> = _classReminderLead.asStateFlow()
+
+    private val _homeworkRemindersEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_HOMEWORK_REMINDERS, legacyRemindersEnabled),
+    )
+    val homeworkRemindersEnabled: StateFlow<Boolean> = _homeworkRemindersEnabled.asStateFlow()
+
+    /** 作业提前量（分钟），默认 60。作业不会用「10 分钟前」这种尺度。 */
+    private val _homeworkReminderLead = MutableStateFlow(prefs.getInt(KEY_HOMEWORK_LEAD, 60))
+    val homeworkReminderLead: StateFlow<Int> = _homeworkReminderLead.asStateFlow()
+
+    private val _examRemindersEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_EXAM_REMINDERS, legacyRemindersEnabled),
+    )
+    val examRemindersEnabled: StateFlow<Boolean> = _examRemindersEnabled.asStateFlow()
+
+    /** 考试提前量（分钟），默认 60。 */
+    private val _examReminderLead = MutableStateFlow(prefs.getInt(KEY_EXAM_LEAD, 60))
+    val examReminderLead: StateFlow<Int> = _examReminderLead.asStateFlow()
 
     /** 纯色背景：关掉光斑，整块底色是主题背景色（区别于动态渐变） */
     private val _bgSolid = MutableStateFlow(prefs.getBoolean(KEY_BG_SOLID, false))
@@ -54,11 +85,36 @@ class SettingsManager(context: Context) {
     fun setTheme(index: Int) = set(KEY_THEME, index) { _themeIndex.value = it }
     fun setThemeMode(mode: Int) = set(KEY_THEME_MODE, mode.coerceIn(0, 2)) { _themeMode.value = it }
     fun setGlassStrength(v: Int) = set(KEY_GLASS, v.coerceIn(0, 3)) { _glassStrength.value = it }
-    fun setReminderLead(min: Int) = set(KEY_REMINDER_LEAD, min.coerceIn(0, 120)) { _reminderLead.value = it }
-    fun setRemindersEnabled(v: Boolean) = set(KEY_REMINDERS, v) { _remindersEnabled.value = it }
+
+    fun setClassRemindersEnabled(v: Boolean) =
+        set(KEY_CLASS_REMINDERS, v) { _classRemindersEnabled.value = it }
+
+    fun setClassReminderLead(min: Int) =
+        set(KEY_CLASS_LEAD, min.coerceIn(0, 120)) { _classReminderLead.value = it }
+
+    fun setHomeworkRemindersEnabled(v: Boolean) =
+        set(KEY_HOMEWORK_REMINDERS, v) { _homeworkRemindersEnabled.value = it }
+
+    /** 作业提前量：0..1440 分钟，滑杆按 30 分钟一档 */
+    fun setHomeworkReminderLead(min: Int) =
+        set(KEY_HOMEWORK_LEAD, min.coerceIn(0, 1440)) { _homeworkReminderLead.value = it }
+
+    fun setExamRemindersEnabled(v: Boolean) =
+        set(KEY_EXAM_REMINDERS, v) { _examRemindersEnabled.value = it }
+
+    fun setExamReminderLead(min: Int) =
+        set(KEY_EXAM_LEAD, min.coerceIn(0, 1440)) { _examReminderLead.value = it }
+
     fun setBgSolid(v: Boolean) = set(KEY_BG_SOLID, v) { _bgSolid.value = it }
     fun markSeeded() = set(KEY_SEEDED, true) { _seeded.value = it }
     fun setWallpaperImage(path: String?) = set(KEY_WALLPAPER_IMAGE, path) { _wallpaperImage.value = it }
+
+    /** 上次自动检查更新的时间戳（毫秒）；0 表示从未检查过 */
+    fun lastUpdateCheckAt(): Long = prefs.getLong(KEY_UPDATE_CHECK_AT, 0L)
+    fun markUpdateChecked(at: Long = System.currentTimeMillis()) = prefs.edit().putLong(KEY_UPDATE_CHECK_AT, at).apply()
+    /** 用户点过「跳过此版本」的话，记下那个版本号，不再为它弹提示 */
+    fun skippedUpdateVersion(): String? = prefs.getString(KEY_UPDATE_SKIP, null)
+    fun skipUpdate(version: String?) = set(KEY_UPDATE_SKIP, version) { }
 
     /** 所有个性化改动的唯一入口：transform 返回新样式，整份落盘。 */
     fun updateStyle(transform: (GridStyle) -> GridStyle) {
@@ -136,8 +192,16 @@ class SettingsManager(context: Context) {
         private const val KEY_GLASS = "glass_strength"
         private const val KEY_REMINDER_LEAD = "reminder_lead"
         private const val KEY_REMINDERS = "reminders_enabled"
+        private const val KEY_CLASS_REMINDERS = "class_reminders_enabled"
+        private const val KEY_CLASS_LEAD = "class_reminder_lead"
+        private const val KEY_HOMEWORK_REMINDERS = "homework_reminders_enabled"
+        private const val KEY_HOMEWORK_LEAD = "homework_reminder_lead"
+        private const val KEY_EXAM_REMINDERS = "exam_reminders_enabled"
+        private const val KEY_EXAM_LEAD = "exam_reminder_lead"
         private const val KEY_BG_SOLID = "bg_solid"
         private const val KEY_SEEDED = "seeded_v1"
+        private const val KEY_UPDATE_CHECK_AT = "update_check_at"
+        private const val KEY_UPDATE_SKIP = "update_skip_version"
         private const val KEY_GRID_STYLE = "grid_style_json"
         private const val KEY_WALLPAPER_IMAGE = "wallpaper_image_path"
     }

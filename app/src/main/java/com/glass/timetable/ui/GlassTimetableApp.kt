@@ -1,7 +1,17 @@
 package com.glass.timetable.ui
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
+import android.net.Uri
+import com.glass.timetable.BuildConfig
+import com.glass.timetable.data.UpdateChecker
+import com.glass.timetable.data.UpdateInfo
+import ui.feice.mochi.basic.MochiDialog
+import ui.feice.mochi.basic.MochiDialogAction
+import ui.feice.mochi.basic.MochiDialogActionRole
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +44,7 @@ import com.glass.timetable.ui.imports.JiaowuImportScreen
 import com.glass.timetable.ui.stats.StatsScreen
 import com.glass.timetable.ui.tasks.TasksScreen
 import com.glass.timetable.ui.theme.GlassTimetableTheme
+import com.glass.timetable.ui.theme.LocalGlassFrozen
 import com.glass.timetable.ui.theme.LocalGlassStrength
 import com.glass.timetable.ui.theme.LocalWallpaperBackdrop
 import com.glass.timetable.ui.settings.AcademicSettingsScreen
@@ -43,7 +54,6 @@ import com.glass.timetable.ui.timetable.TimetableScreen
 import com.glass.timetable.ui.today.TodayScreen
 import com.glass.timetable.viewmodel.TimetableViewModel
 import kotlinx.collections.immutable.persistentListOf
-import ui.feice.mochi.anim.MochiSprings
 import ui.feice.mochi.basic.MochiTabItem
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
@@ -59,9 +69,90 @@ import ui.feice.mochi.navigation.rememberMochiNavigator
 import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.ui.unit.dp
 
+/**
+ * 侧推 / 标签切换的转场时长（毫秒）。刻意用固定时长的 tween 而不是弹簧：Mochi 的 isTransitioning
+ * 跟着弹簧的 isRunning 走，弹簧尾巴（visibilityThreshold 调到 0.02 也照样）会拖到
+ * 0.4~0.5 秒，冻结跟着拖长，就成了「转场明明结束了，玻璃才慢慢盖上来」。
+ * tween 到点精确结束，位移落地的同一帧 isTransitioning 翻 false，玻璃立刻回来。
+ *
+ * 只有**侧推**（真正带横向位移、必须跟手的那条路径）用这个短时长。
+ */
+private const val NavTransitionMs = 150
+private val NavEasing = androidx.compose.animation.core.FastOutSlowInEasing
+
+/**
+ * 模态弹入 / 退回的时长（毫秒）。
+ *
+ * 模态页没有横向位移，只有「0.84→1 缩放 + 淡入」，150ms 根本看不清发生了什么 ——
+ * 肉眼看就是「闪一下换成新页」，动效全被吞掉了。这里单独给一组更长的时长：
+ * 打开 340ms、关闭 220ms（退回明显更快，符合「进入慢、退出快」的系统节奏）。
+ *
+ * 注意这是**动画本身**的时长，不是「点了以后要等」：Mochi 在动画开始前会先等新页
+ * 组合/排版/绘制完成（awaitFrameSettle），那段时间是页面首次组合的真实成本，
+ * 和这里的时长无关。想让它开口更利落，只能在打开前少画几层（见 PageBackdrop 的单页 veil）。
+ */
+private const val NavModalOpenMs = 340
+private const val NavModalCloseMs = 220
+
+/**
+ * 进入用减速曲线（LinearOutSlowIn = 先快后慢）：缩放和淡入在头 40% 就走完大半，
+ * 剩下 60% 的时间用来「压实」最后那一小段 —— 收尾慢下来，动效才看得见。
+ *
+ * 退出反过来用加速曲线（FastOutLinearIn）：手指一抬就尽快把这一页带走。
+ * 淡出是「新旧两页叠在一起」的过程，拖得越久越像双曝；加速退场能把这段糊的时间压到最短，
+ * 观感是「一下就退干净了」，而不是「上一页从半透明的设置页里慢慢透出来」。
+ */
+private val NavModalEnterEasing = androidx.compose.animation.core.LinearOutSlowInEasing
+private val NavModalExitEasing = androidx.compose.animation.core.FastOutLinearInEasing
+
+/**
+ * 模态式转场用的「来源 key」：**故意不登记对应的 mochiNavSource**，让 Mochi 走它
+ * 「来源丢失」时的兜底几何（NavGeometry.frame 的 src == null 分支：0.84→1 居中缩放 + 淡入，
+ * **无横向位移**，position 始终在屏幕内）。
+ *
+ * 为什么不用默认侧推：侧推会把新页先放到屏幕右缘外、画好一帧再滑入。那一帧里玻璃在屏幕外，
+ * 采样背景时被窗口边界截断，内容被压成一条彩色竖带（蓝绿橙粉 = 背景光斑），
+ * 而 Mochi 又把整页离屏缓存后逐帧平移 —— 这条竖带就跟着转场一路带着走。
+ * 改成原地缩放淡入后，新页从第一帧起就在屏幕中心（0.84 屏），玻璃采样始终落在窗口内，
+ * 竖带根本不会产生；观感是 iOS 那种模态弹入，和设置页这种列表页也搭。
+ */
+private const val NavModalSource = "__glass_modal__"
+
 @Composable
 fun GlassTimetableApp() {
     val vm: TimetableViewModel = viewModel()
+    val context = LocalContext.current
+    // 启动时静默查一次更新（12 小时冷却），有新版本就弹一个**可关闭**的提示。
+    // 不强制、不拦路：点「稍后」当次不再提，点「跳过此版本」以后都不再为它提示。
+    var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
+    LaunchedEffect(Unit) {
+        val settings = vm.settings
+        val now = System.currentTimeMillis()
+        if (now - settings.lastUpdateCheckAt() < 12L * 60 * 60 * 1000) return@LaunchedEffect
+        val info = runCatching { UpdateChecker.check() }.getOrNull()
+        settings.markUpdateChecked(now)
+        if (info != null && info.version != settings.skippedUpdateVersion()) pendingUpdate = info
+    }
+    pendingUpdate?.let { info ->
+        UpdatePrompt(
+            info = info,
+            currentVersion = BuildConfig.VERSION_NAME,
+            onLater = { pendingUpdate = null },
+            onSkip = {
+                vm.settings.skipUpdate(info.version)
+                pendingUpdate = null
+            },
+            onDownload = {
+                pendingUpdate = null
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse(info.apkUrl ?: info.pageUrl))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            },
+        )
+    }
     GlassTimetableTheme(vm) {
         ProvideMochiOverscroll {
             val nav = rememberMochiNavigator("home")
@@ -84,7 +175,8 @@ fun GlassTimetableApp() {
                     phase = bgPhase,
                     solid = bgSolid,
                 )
-                // 导航器一进入转场就挂起玻璃：卡片改磨砂实底，避免采样坐标错位拖出糊影
+                // 转场信号只用于 PageBackdrop：转场期间每页自己铺一份背景（避免两页叠加），落位收起。
+                // 玻璃不再随它冻结了 —— 冻结会造成「实色面板 → 玻璃」的可见切换，正是要消掉的东西。
                 val transitioning = nav.isTransitioning
                 CompositionLocalProvider(
                     LocalMochiBackdrop provides backdrop,
@@ -93,26 +185,63 @@ fun GlassTimetableApp() {
                     // page source，切页时玻璃还在采样上一页的内容 —— 就是转场时
                     // 卡片上出现旧页面重影（一块糊、一块清）的原因。
                     LocalWallpaperBackdrop provides backdrop,
+                    // 转场不冻结玻璃：玻璃全程直接采样真实壁纸层，一打开就是玻璃，
+                    // 没有「实色/磨砂面板先盖上来、停稳后才变成玻璃」那一段可见的覆盖过程。
+                    // 之前冻结是怕侧推时新页在屏幕外采样越界出灰块；把转场换成定长 tween（150ms）后，
+                    // 首帧那点瑕疵被极短的位移盖住，而「一开始就是玻璃」的观感更重要。
+                    // 翻周时的局部冻结仍由 TimetableScreen 自己 provide（见 FreezeGlassWhilePagerScrolls）。
+                    LocalGlassFrozen provides false,
                 ) {
+                    // 首帧门：前两帧内容照常组合、照常绘制（只是不可见），
+                    // 让玻璃的采样层先录上一帧背景、着色器先编好，露出来的时候直接就是玻璃态。
+                    // 不做这一步的话，第一帧的玻璃筛不到任何背景内容，看着像一块纯色板，
+                    // 过几百毫秒才「变成」玻璃 —— 就是「一打开没加载出来」的观感。
+                    var contentVisible by remember { mutableStateOf(false) }
+                    LaunchedEffect(Unit) {
+                        withFrameNanos { }
+                        withFrameNanos { }
+                        contentVisible = true
+                    }
                     // 关掉 NavHost 的整页 windowGlass：浮层玻璃会回退到当前页面的 backdrop
                     // （Mochi 的 overlayBackdropSource 支持 page source），不需要再录一遍整页。
                     MochiNavHost(
                         nav,
-                        Modifier.fillMaxSize(),
+                        // 门开之后把这层去掉：常驻一个整屏离屏图层没必要，还要多一次全屏合成
+                        Modifier.fillMaxSize().then(
+                            if (contentVisible) Modifier else Modifier.graphicsLayer { alpha = 0f },
+                        ),
                         windowGlass = false,
                         // 侧推页底下默认会铺一层不透明 groupedBackground，把背景盖住。
                         // 全应用只允许 AnimatedBackground 一处画底，这里必须透明。
                         spec = ui.feice.mochi.navigation.MochiNavDefaults.spec(
-                            // 默认 push 是 0.42s 的 Page 弹簧、open/close 是 300ms：
-                            // 点一下设置要等近半秒才落位，用起来「慢吞吞」。
-                            // 这里整体收到 200~220ms —— 位移短了，观感反而更跟手。
-                            push = MochiSprings.smooth(180, visibilityThreshold = 0.004f),
-                            open = MochiSprings.smooth(190, visibilityThreshold = 0.004f),
-                            close = MochiSprings.smooth(170, visibilityThreshold = 0.004f),
-                            cancel = MochiSprings.smooth(175, visibilityThreshold = 0.004f),
-                            openMove = MochiSprings.snappy(190, visibilityThreshold = 0.004f),
-                            closeMove = MochiSprings.snappy(175, visibilityThreshold = 0.004f),
+                            // 定长缓动，不用弹簧：弹簧再怎么调 visibilityThreshold，
+                            // isRunning 尾巴仍拖到 400ms+，冻结被迫跟着拖 → 玻璃晚到。
+                            // tween 到点精确结束：页面一落位，isTransitioning 立刻 false，
+                            // 冻结同帧解除，玻璃就地恢复，不会「先纯色 0.5 秒」。
+                            // push 是侧推专用（150ms，跟手）；open / close 才是模态页那条路，
+                            // 给足 340 / 220ms，缩放淡入才看得清是「弹进来」而不是「闪一下」。
+                            push = tween(NavTransitionMs, easing = NavEasing),
+                            open = tween(NavModalOpenMs, easing = NavModalEnterEasing),
+                            close = tween(NavModalCloseMs, easing = NavModalExitEasing),
+                            cancel = tween(NavModalCloseMs, easing = NavModalExitEasing),
+                            openMove = tween(NavModalOpenMs, easing = NavModalEnterEasing),
+                            closeMove = tween(NavModalCloseMs, easing = NavModalExitEasing),
+                            // 下层页只压暗、不缩小（underScale 保持默认 1f）。
+                            // 之前试过 0.93 让背景缩一档，观感确实更像 sheet，但代价是
+                            // 每帧都要给下层页生成一条圆角裁切路径，而且侧滑返回起手那一瞬间
+                            // 下层页会从「不画」突然变成「画 + 裁 + 缩放」，肉眼就是闪一下。
+                            // 现在改用更深的压暗来表达层次：一次纯色矩形，几乎零成本。
+                            sourceScrim = Color.Black.copy(
+                                alpha = if (ui.feice.mochi.theme.MochiTheme.colorScheme.isDark) 0.68f else 0.46f,
+                            ),
+                            // 侧滑返回时栈顶页缩到多小。Mochi 默认 0.86 —— 手指才划一点点，
+                            // 页面就缩掉一小圈，四周一起露出上一页，看着像「还没退就闪了一下」。
+                            // 0.93 只退一档，既保留「可以往回划」的提示，又不至于把上一页整块亮出来。
+                            backScale = 0.93f,
                             pushBackdrop = Color.Transparent,
+                            // 模态式转场（带 from 来源、但来源不存在）会走 `opening` 分支铺 spec.backdrop，
+                            // 默认是黑底；这里设透明，转场时露出底下那份 AnimatedBackground，不闪黑。
+                            backdrop = Color.Transparent,
                         ),
                     ) { route ->
                         // 转场期间每页自己画一份同样的背景（而不是铺一层纯色）。
@@ -120,20 +249,33 @@ fun GlassTimetableApp() {
                         // 下面那页还在画 —— 两页内容叠在一起，就是「主页残留一瞬间」的来源。
                         // 以前这里铺纯色，代价是转场期间整块背景从渐变变成纯色，落位后再淡回去，
                         // 看起来像「有东西盖上去又拿走」。画同一份背景就没有这个过渡。
-                        PageBackdrop(transitioning, bgImage, bgPhase, bgSolid) {
+                        PageBackdrop(
+                            transitioning = transitioning,
+                            // 绘制阶段再算，不参与重组：读 nav 的 backStack 放在 graphicsLayer 的
+                            // lambda 里是合法的（快照读），只会让那一层重绘，不会把整页重组一遍。
+                            // 「正在收尾的那页」已经从 backStack 里剔除（closing），所以用
+                            // 「不在栈里 = 我是正在退出的那页 = 我也是最上面那页」来认它。
+                            needsVeil = {
+                                val stack = nav.backStack
+                                route !in stack || stack.lastOrNull() == route
+                            },
+                            image = bgImage,
+                            phase = bgPhase,
+                            solid = bgSolid,
+                        ) {
                             when (route) {
                                 "home" -> HomeTabs(
                                     vm,
-                                    onOpenSettings = { nav.push("settings") },
-                                    onOpenGrades = { nav.push("grades") },
+                                    onOpenSettings = { nav.push("settings", from = NavModalSource) },
+                                    onOpenGrades = { nav.push("grades", from = NavModalSource) },
                                 )
                                 "grades" -> GradesScreen(vm, onBack = { nav.pop() })
                                 "settings" -> SettingsScreenHost(
                                     vm,
                                     onBack = { nav.pop() },
-                                    onManageAcademic = { nav.push("academic") },
-                                    onOpenJiaowu = { nav.push("jiaowu") },
-                                    onOpenStyle = { nav.push("style") },
+                                    onManageAcademic = { nav.push("academic", from = NavModalSource) },
+                                    onOpenJiaowu = { nav.push("jiaowu", from = NavModalSource) },
+                                    onOpenStyle = { nav.push("style", from = NavModalSource) },
                                 )
                                 "style" -> StyleSettingsScreen(vm, onBack = { nav.pop() })
                                 "academic" -> AcademicSettingsScreen(vm, onBack = { nav.pop() })
@@ -232,38 +374,79 @@ private fun HomeTabs(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenG
 /**
  * 转场期间的页面底。
  *
- * 页面 scaffold 背景是透明的（壁纸要从底下透出来），于是侧推时新页是「半透明地盖上去」，
+ * 页面 scaffold 背景是透明的（壁纸要从底下透出来），于是转场时新页是「半透明地盖上去」，
  * 下面那页还在画 —— 两页文字/卡片叠在一起，观感就是「主页残留了一下，和设置页重叠」。
  *
  * 这里不铺纯色，而是**再画一份同样的背景**：和根层那份共用同一个壁纸位图与光斑相位，
- * 逐像素一致，所以落位后淡出时看不出接缝，也不会出现「先纯色、再回到动态背景」的跳变。
- * 同样的图叠同样的图，半透明混出来的还是同一张图，淡出过程本身就无感。
+ * 逐像素一致，所以出现和撤掉都看不出接缝，也不会出现「先纯色、再回到动态背景」的跳变。
+ *
+ * 两条关键约束，都是为了别让转场本身变成卡顿源：
+ * - **只有栈顶页真的需要这份底**：它的作用是让正在淡入的那一页自带一层不透底的背景，
+ *   免得半透明时把下面那页的文字叠出来。被盖住的下层页铺这份底纯属白画 —— 底换成根层
+ *   那份一模一样的图，肉眼没有任何区别。这里用 [needsVeil] 在**绘制阶段**判断（读 graphicsLayer
+ *   的 lambda，不触发重组），不属于栈顶就把 alpha 给 0。
+ *   一屏背景是这个 App 里最贵的一笔（三团 340dp 径向渐变大圆 + 壁纸），
+ *   转场时从「根层 + 两页」三份降到「根层 + 一页」两份。
+ * - **不能用 animateFloatAsState 做淡出**：那样 `veil` 每帧都在组合里被读到，
+ *   整个页面（连同里面的课表/列表）会被每帧重组一次。既然这份底和根层逐像素相同，
+ *   出现和撤掉本来就看不出，直接按 `transitioning` 组合/不组合就行。
  */
 @Composable
 private fun PageBackdrop(
     transitioning: Boolean,
+    needsVeil: () -> Boolean,
     image: ImageBitmap?,
     phase: Float,
     solid: Boolean,
     content: @Composable () -> Unit,
 ) {
-    // 进场要「立刻」铺上（等 140ms 淡入的话，前几帧新页还是半透明的），
-    // 退场才淡出 —— 落位后淡出时两份背景是完全一样的图，看不出接缝。
-    val veil by animateFloatAsState(
-        targetValue = if (transitioning) 1f else 0f,
-        animationSpec = if (transitioning) snap() else tween(durationMillis = 140),
-        label = "pageBackdrop",
-    )
     Box(Modifier.fillMaxSize()) {
-        // 落位后（veil→0）直接不组合，不占一分绘制成本
-        if (veil > 0.002f) {
+        // 非转场期完全不组合，不占一分绘制成本
+        if (transitioning) {
             AnimatedBackground(
-                Modifier.fillMaxSize().graphicsLayer { alpha = veil },
+                Modifier.fillMaxSize().graphicsLayer { alpha = if (needsVeil()) 1f else 0f },
                 image = image,
                 phase = phase,
                 solid = solid,
             )
         }
         content()
+    }
+}
+
+/**
+ * 版本更新提示：**可关闭、可跳过**，不拦任何操作。
+ * 只是把「有新版本」这件事主动说一次，装不装由你决定。
+ */
+@Composable
+private fun UpdatePrompt(
+    info: UpdateInfo,
+    currentVersion: String,
+    onLater: () -> Unit,
+    onSkip: () -> Unit,
+    onDownload: () -> Unit,
+) {
+    val actions = persistentListOf(
+        MochiDialogAction("跳过此版本", MochiDialogActionRole.Cancel) { onSkip() },
+        MochiDialogAction("稍后", MochiDialogActionRole.Cancel) { onLater() },
+        MochiDialogAction("下载", MochiDialogActionRole.Primary) { onDownload() },
+    )
+    MochiDialog(true, { onLater() }, "发现新版本 ${info.version}", actions) {
+        Text("当前 $currentVersion → 最新 ${info.version}")
+        Text(
+            "不强制更新，现在可以继续用旧版。",
+            Modifier.padding(top = 8.dp),
+            color = MochiTheme.colorScheme.onSurfaceVariant,
+        )
+        info.notes.lineSequence()
+            .filter { it.isNotBlank() && !it.startsWith("#") }
+            .take(3)
+            .forEach { line ->
+                Text(
+                    line.trim().take(60),
+                    Modifier.padding(top = 4.dp),
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                )
+            }
     }
 }

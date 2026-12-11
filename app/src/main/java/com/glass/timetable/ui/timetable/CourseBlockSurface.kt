@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import com.glass.timetable.data.CourseColors
 import com.glass.timetable.data.GridStyle
 import com.glass.timetable.data.entity.Course
+import com.glass.timetable.ui.theme.LocalGlassFrozen
 import com.glass.timetable.ui.theme.LocalGlassStrength
 import com.glass.timetable.ui.theme.LocalWallpaperBackdrop
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
@@ -79,6 +81,7 @@ fun CourseBlockSurface(
     val textColor = style.courseTextColor?.let { Color(it) } ?: colors.onSurface
     val subColor = style.courseTextColor?.let { Color(it).copy(alpha = 0.72f) } ?: colors.onSurfaceVariant
     val glassStrength = LocalGlassStrength.current
+    val glassFrozen = LocalGlassFrozen.current
 
     val borderModifier = when {
         lifted -> Modifier.border(2.dp, colors.primary, shape)
@@ -112,14 +115,20 @@ fun CourseBlockSurface(
     // 提亮一点让玻璃有自己的亮度（iOS 深色模式的彩色玻璃也是亮的，不是暗的）。
     // 0.10 就够：0.22 会把饱和色又洗回粉彩，一屏看过去没有分量。
     val glassTint = if (isDark) lerp(tint, Color.White, 0.10f) else tint
+    // 「不透明度」滑杆在开玻璃后曾经完全失效：染色层原来只在 0.66~0.90 之间晃，
+    // 1.36 倍的跨度叠在玻璃自身的模糊+折射上，肉眼根本分不出来（滑到底看着一样）。
+    // 这里把染色层的区间拉开到 0.20~0.94 —— 6 倍多的跨度：
+    // 滑到 30% 是真的能透出壁纸的薄玻璃，滑到 100% 是接近实心的色块，中间的过渡也线性可感。
+    val tintAlpha = (0.20f + 0.74f * a).coerceIn(0f, 1f)
     val material = remember(glassTint, a, lifted) {
         MochiGlass(
             // 只有被拿起来的块用厚玻璃（块大、瞬时、看得清），常态用 Regular：
             // 一屏十几块全是 Thick 时每块都要多跑一层全分辨率收尾，滑动明显掉帧。
             style = if (lifted) MochiGlassStyle.Thick else MochiGlassStyle.Regular,
-            // 着色膜从 0.80 提到 0.90：0.80 时两成背景透上来，浅底上的饱和色会被稀释成「淡淡的影子」
-            tint = glassTint.copy(alpha = (0.66f + 0.24f * a).coerceIn(0f, 1f)),
-            fallback = glassTint.copy(alpha = (0.78f + 0.22f * a).coerceIn(0f, 1f)),
+            tint = glassTint.copy(alpha = tintAlpha),
+            // 冻结期（backdrop=null 走纯色分支）直接用这个色。同样跟 a 走，
+            // 否则「半透明」的设置在翻周的那几帧会突然变成实心块，颜色跳一下。
+            fallback = glassTint.copy(alpha = (0.34f + 0.64f * a).coerceIn(0f, 1f)),
             // 自适应亮度要每 250ms 做一次 PixelCopy，一屏十几块就是每秒几十次截图，
             // 课表滑动会直接卡死；块上的文字对比度靠 fallback 和色条保证即可。
             adaptive = false,
@@ -128,27 +137,35 @@ fun CourseBlockSurface(
     val pinnedBackdrop = LocalWallpaperBackdrop.current
 
     if (glassStrength > 0) {
-        // 钉死采样根层壁纸：不然切周时玻璃采到的是上一周的页面内容，块上会有残影
-        CompositionLocalProvider(
-            LocalMochiBackdrop provides (pinnedBackdrop ?: LocalMochiBackdrop.current),
+        // 显式传 backdrop 参数（不用 CompositionLocalProvider）：LocalMochiBackdrop 是 static，
+        // 翻转它的 provides 会重建整棵子树 = 卡顿。冻结（仅翻周）时传 null 走纯色分支、
+        // 采样整个跳过；平时（含转场）直接采样真实壁纸层，一打开就是玻璃。
+        MochiGlassSurface(
+            modifier = modifier
+                .shadow(
+                    elevation = if (lifted) 12.dp else 3.dp,
+                    shape = shape,
+                    clip = false,
+                    ambientColor = tint.copy(alpha = 0.55f),
+                    spotColor = Color.Transparent,
+                )
+                .clip(shape)
+                .then(borderModifier)
+                .then(rim),
+            backdrop = if (glassFrozen) null else (pinnedBackdrop ?: LocalMochiBackdrop.current),
+            cornerRadius = style.corner.dp,
+            material = material,
         ) {
-            MochiGlassSurface(
-                modifier = modifier
-                    .shadow(
-                        elevation = if (lifted) 12.dp else 3.dp,
-                        shape = shape,
-                        clip = false,
-                        ambientColor = tint.copy(alpha = 0.55f),
-                        spotColor = Color.Transparent,
-                    )
-                    .clip(shape)
-                    .then(borderModifier)
-                    .then(rim),
-                cornerRadius = style.corner.dp,
-                material = material,
-            ) {
-                BlockContent(course, style, tint, a, s, textColor, subColor, span, adjusted, startTime, lifted)
-            }
+            // 玻璃会把课程色折射淡：壁纸偏白时一块饱和的珊瑚/薄荷会被洗成「淡淡的影子」，
+            // 一屏课表看着像没上色。这里在玻璃之上再压一层薄色膜把颜色锁住。
+            // 厚度跟着 a 走但**上限压到 0.22**：染色层已经把不透明度表达出来了，
+            // 这层再厚就会把「滑到 30%」又拉回实心，滑杆等于白调。
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(tint.copy(alpha = (0.03f + 0.13f * a).coerceIn(0f, 0.22f))),
+            )
+            BlockContent(course, style, tint, a, s, textColor, subColor, span, adjusted, startTime, lifted)
         }
     } else {
         // 玻璃关闭：改用实心色块，而不是淡渐变。
@@ -171,6 +188,21 @@ fun CourseBlockSurface(
     }
 }
 
+
+/**
+ * 整屏共用的 [TextMeasurer]。
+ *
+ * 之前每个课程块各 rememberTextMeasurer() 一份：一屏十几块就是十几套排版缓存，
+ * 切周/滑动时每块都在自己的缓存里重新量。这里在网格层建一份往下传，量过的文本能跨块复用。
+ */
+val LocalCourseTextMeasurer = staticCompositionLocalOf<TextMeasurer?> { null }
+
+@Composable
+fun ProvideCourseTextMeasurer(content: @Composable () -> Unit) {
+    val measurer = rememberTextMeasurer(cacheSize = 96)
+    CompositionLocalProvider(LocalCourseTextMeasurer provides measurer, content = content)
+}
+
 @Composable
 private fun BoxScope.BlockContent(
     course: Course,
@@ -185,13 +217,15 @@ private fun BoxScope.BlockContent(
     startTime: String?,
     lifted: Boolean,
 ) {
-    val measurer = rememberTextMeasurer()
-    // 顶部 3dp 实色条：无边框时靠它辨认课程色，玻璃底上也不会被折射吃掉
+    val measurer = LocalCourseTextMeasurer.current ?: rememberTextMeasurer()
+    // 顶部 3dp 实色条：无边框时靠它辨认课程色，玻璃底上也不会被折射吃掉。
+    // 跟着不透明度滑杆一起淡（下限 0.10），否则把块调到很透的时候这条色带还是一条实色，
+    // 看起来像「透明度没生效」。
     Box(
         Modifier
             .fillMaxWidth()
             .height(3.dp)
-            .background(tint.copy(alpha = a.coerceIn(0.25f, 1f))),
+            .background(tint.copy(alpha = (0.10f + 0.90f * a).coerceIn(0.10f, 1f))),
     )
     Column(
         Modifier
@@ -364,7 +398,7 @@ private data class RoomFit(val scale: Float, val lines: Int)
  *
  * 判「装不装得下」不是靠算宽度，而是真的用 [TextMeasurer] 按可用宽度量一次、
  * 看 [androidx.compose.ui.text.TextLayoutResult.didOverflowHeight] ——
- * 中文逐字断行 + 英文整词换行（A305 不会被拆）的损失只有实测才准。
+ * 中文逐字断行 + 英文整词换行（A305 不会被拆）的实际损失只能量过才知道。
  * 一节课最多跑 7 次测量，且结果被 remember 缓存，重组不重算。
  */
 private fun fitRoom(

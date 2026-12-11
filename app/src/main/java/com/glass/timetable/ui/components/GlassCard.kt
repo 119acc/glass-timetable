@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -15,6 +14,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
+import com.glass.timetable.ui.theme.LocalGlassFrozen
 import com.glass.timetable.ui.theme.LocalGlassStrength
 import com.glass.timetable.ui.theme.LocalWallpaperBackdrop
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
@@ -36,6 +36,9 @@ import ui.feice.mochi.theme.MochiTheme
  *    切页时玻璃还在采样上一页 → 转场那几百毫秒卡片上会有旧页面的重影。
  * 3. adaptive 关掉。开着它每块玻璃都要每 250ms 做一次 PixelCopy 测亮度，
  *    一页二十多块卡就是每秒上百次截图，这才是切页卡顿的主因。
+ * 4. 转场冻结靠「传 null backdrop」走 Mochi 的 uSolidOn 纯色分支：采样管线整个跳过，
+ *    马赛克根除。不切应用层 composable 树（那样主页十几块同时拆装 = 卡顿），
+ *    只有当前这一块玻璃在库内部从 GlassBody 切成轻量的纯色 Box。
  */
 @Composable
 fun GlassListCard(
@@ -43,6 +46,7 @@ fun GlassListCard(
     content: @Composable () -> Unit,
 ) {
     val strength = LocalGlassStrength.current
+    val frozen = LocalGlassFrozen.current
     val colors = MochiTheme.colorScheme
     if (strength <= 0) {
         MochiListCard(modifier, content = content)
@@ -78,18 +82,28 @@ fun GlassListCard(
             adaptive = false,
         )
     }
+    // 冻结（仅翻周时）走纯色分支用的材质：fallback 提到接近实底，观感贴原来的磨砂卡。
+    // tint 设 null：纯色分支里 AGSL 仍会叠 tint，去掉它颜色最干净。
+    val frozenMaterial = remember(colors.surface) {
+        MochiGlass(
+            style = MochiGlassStyle.Regular,
+            tint = null,
+            fallback = colors.surface.copy(alpha = 0.94f),
+            adaptive = false,
+        )
+    }
     val pinned = LocalWallpaperBackdrop.current
 
     Box(modifier.fillMaxWidth()) {
-        CompositionLocalProvider(
-            LocalMochiBackdrop provides (pinned ?: LocalMochiBackdrop.current),
-        ) {
-            MochiGlassSurface(
-                modifier = Modifier.matchParentSize().then(rim),
-                cornerRadius = GlassCardCorner,
-                material = material,
-            ) {}
-        }
+        // 显式传 backdrop 参数（不靠 CompositionLocalProvider）：
+        // LocalMochiBackdrop 是 staticCompositionLocalOf，翻转 provides 会让整棵子树重建 = 卡顿。
+        // 冻结（翻周）时传 null → 走纯色分支，采样整个跳过；平时传真实壁纸层（转场中也是）。
+        MochiGlassSurface(
+            modifier = Modifier.matchParentSize().then(rim),
+            backdrop = if (frozen) null else (pinned ?: LocalMochiBackdrop.current),
+            cornerRadius = GlassCardCorner,
+            material = if (frozen) frozenMaterial else material,
+        ) {}
         MochiListCard(
             Modifier.fillMaxWidth(),
             colors = MochiListDefaults.colors(container = Color.Transparent),

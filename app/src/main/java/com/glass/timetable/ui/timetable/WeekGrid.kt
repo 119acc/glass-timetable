@@ -93,10 +93,20 @@ fun WeekPager(
     cancellations: List<CourseCancellation> = emptyList(),
     reschedules: List<CourseReschedule> = emptyList(),
 ) {
-    val maxPeriod = max(
-        periods.maxOfOrNull { it.number } ?: 10,
-        courses.maxOfOrNull { it.endPeriod } ?: 10,
-    ).coerceAtLeast(1)
+    // 每次重组都扫一遍 courses 求 max 是 O(n)，滑动时 pager 页内容会反复组合，白算
+    val maxPeriod = remember(periods, courses) {
+        max(
+            periods.maxOfOrNull { it.number } ?: 10,
+            courses.maxOfOrNull { it.endPeriod } ?: 10,
+        ).coerceAtLeast(1)
+    }
+    // 停课 / 调课按周切分一次就够了：原来放在 page lambda 里，每次重组每个页面都重新
+    // filter + map + toSet 三遍，滑动时这些分配全落在主线程上。
+    val canceledByWeek = remember(cancellations) {
+        cancellations.groupBy({ it.week }, { it.courseId })
+            .mapValues { it.value.toSet() }
+    }
+    val reschedulesByWeek = remember(reschedules) { reschedules.groupBy { it.week } }
     // 翻周交给 Pager，长按抬起后的拖动由 WeekGrid 自己 consume 掉，两者互不干扰
     HorizontalPager(
         state = pagerState,
@@ -109,19 +119,21 @@ fun WeekPager(
             pagerSnapDistance = PagerSnapDistance.atMost(1),
         ),
     ) { page ->
-        WeekGrid(
-            courses = courses,
-            periods = periods,
-            week = page + 1,
-            semesterStart = semesterStart,
-            style = style,
-            isDark = isDark,
-            onCellClick = onCellClick,
-            onCourseClick = onCourseClick,
-            onCourseMoved = onCourseMoved,
-            canceledCourseIds = cancellations.filter { it.week == page + 1 }.map { it.courseId }.toSet(),
-            reschedules = reschedules.filter { it.week == page + 1 },
-        )
+        ProvideCourseTextMeasurer {
+            WeekGrid(
+                courses = courses,
+                periods = periods,
+                week = page + 1,
+                semesterStart = semesterStart,
+                style = style,
+                isDark = isDark,
+                onCellClick = onCellClick,
+                onCourseClick = onCourseClick,
+                onCourseMoved = onCourseMoved,
+                canceledCourseIds = canceledByWeek[page + 1] ?: emptySet(),
+                reschedules = reschedulesByWeek[page + 1] ?: emptyList(),
+            )
+        }
     }
 }
 
@@ -193,10 +205,14 @@ fun WeekGrid(
 ) {
     val days = style.displayDays
     val dayCount = days.size
-    val maxPeriod = max(
-        periods.maxOfOrNull { it.number } ?: 10,
-        courses.maxOfOrNull { it.endPeriod } ?: 10,
-    ).coerceAtLeast(1)
+    val maxPeriod = remember(periods, courses) {
+        max(
+            periods.maxOfOrNull { it.number } ?: 10,
+            courses.maxOfOrNull { it.endPeriod } ?: 10,
+        ).coerceAtLeast(1)
+    }
+    // 节次表按 number 建索引：原来时间列和每个课程块都线性 firstOrNull 一遍
+    val periodByNumber = remember(periods) { periods.associateBy { it.number } }
 
     val adjustByCourse = remember(reschedules) { reschedules.associateBy { it.courseId } }
     val visible = remember(courses, week, canceledCourseIds, adjustByCourse) {
@@ -239,6 +255,8 @@ fun WeekGrid(
     val subColor = style.pageTextColor?.let { Color(it).copy(alpha = 0.62f) } ?: MochiTheme.colorScheme.onSurfaceVariant
     val gridColor = subColor.copy(alpha = 0.40f)
     val todayStart = WeekUtils.startOfDay(System.currentTimeMillis())
+    // 虚线样式每帧重画都新建一次 PathEffect 会持续产生垃圾，提到 remember 里
+    val rowDash = remember { PathEffect.dashPathEffect(floatArrayOf(9f, 9f), 0f) }
 
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().height(style.headerHeight.dp)) {
@@ -276,7 +294,7 @@ fun WeekGrid(
             if (style.timeColumn) {
                 Column(Modifier.width(style.timeColumnWidth.dp)) {
                     for (p in 1..maxPeriod) {
-                        val period = periods.firstOrNull { it.number == p }
+                        val period = periodByNumber[p]
                         Column(Modifier.height(style.cellHeight.dp).padding(start = 6.dp, top = 5.dp)) {
                             Text(p.toString(), color = pageColor, fontSize = 13.sp, fontWeight = FontWeight.Bold, lineHeight = 15.sp)
                             if (style.sectionTime) {
@@ -302,7 +320,7 @@ fun WeekGrid(
                                     val x = j * dayWidth
                                     drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
                                 }
-                                val dash = PathEffect.dashPathEffect(floatArrayOf(9f, 9f), 0f)
+                                val dash = rowDash
                                 for (i in 1..maxPeriod) {
                                     val y = i * rowPx
                                     drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f, pathEffect = dash)
@@ -331,7 +349,7 @@ fun WeekGrid(
                         blocks.forEach { block ->
                             val lifted = liftedId == block.course.id
                             val span = block.span
-                            val startTime = periods.firstOrNull { it.number == block.start }?.startTime
+                            val startTime = periodByNumber[block.start]?.startTime
                             Box(
                                 Modifier
                                     .zIndex(if (lifted) 2f else 0f)

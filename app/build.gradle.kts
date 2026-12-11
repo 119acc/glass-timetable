@@ -23,10 +23,10 @@ android {
         applicationId = "com.glass.timetable"
         minSdk = 26
         targetSdk = 36
-        // 本地开发流水号；打公开版本包时用 -PversionNameOverride=1.0.0 -PversionCodeOverride=24 覆盖，
+        // 打公开版本包时用 -PversionNameOverride=1.1.0 -PversionCodeOverride=24 覆盖，
         // 这样 APK 里显示公开版本号，而仓库里的默认值继续独立递增，互不干扰。
-        versionCode = (project.findProperty("versionCodeOverride") as String?)?.toInt() ?: 24
-        versionName = (project.findProperty("versionNameOverride") as String?) ?: "1.10.1"
+        versionCode = (project.findProperty("versionCodeOverride") as String?)?.toInt() ?: 26
+        versionName = (project.findProperty("versionNameOverride") as String?) ?: "1.10.3"
     }
 
     signingConfigs {

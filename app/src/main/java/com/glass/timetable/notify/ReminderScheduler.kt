@@ -16,11 +16,21 @@ import com.glass.timetable.data.entity.Period
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.Calendar
+
+/** 已经排进闹钟的一条提醒，用于设置页展示「下一条提醒是什么、什么时候」。 */
+data class ReminderPreview(
+    val triggerAt: Long,
+    val title: String,
+    val detail: String,
+)
 
 /** 上课、作业和考试提醒。每次触发后由 [ReminderReceiver] 再次滚动调度。 */
 class ReminderScheduler(
@@ -32,6 +42,17 @@ class ReminderScheduler(
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val rescheduleMutex = Mutex()
+
+    private val _next = MutableStateFlow<ReminderPreview?>(null)
+
+    /**
+     * 下一条已排定的提醒。
+     *
+     * 设置页直接展示它 —— 这是「提醒到底有没有在工作」唯一能被用户看见的证据。
+     * 以前只有一条「上课 / 作业提醒」开关，打开了也不知道排上了没有、什么时候响，
+     * 就只能靠等到那天发现没响，反馈自然只有「没有效果」。
+     */
+    val next: StateFlow<ReminderPreview?> = _next.asStateFlow()
 
     fun createChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -53,10 +74,17 @@ class ReminderScheduler(
         createChannel()
         cancelStoredAlarms()
         val scheduledCodes = mutableSetOf<Int>()
+        var earliest: ReminderPreview? = null
         try {
             val settings = app.settings
-            if (!settings.remindersEnabled.first()) return@withLock
-            val lead = settings.reminderLead.first().coerceAtLeast(0)
+            // 三路提醒各自独立：只关掉「作业提醒」不该把上课提醒一起停掉。
+            val classOn = settings.classRemindersEnabled.first()
+            val homeworkOn = settings.homeworkRemindersEnabled.first()
+            val examOn = settings.examRemindersEnabled.first()
+            if (!classOn && !homeworkOn && !examOn) return@withLock
+            val classLead = settings.classReminderLead.first().coerceAtLeast(0)
+            val homeworkLead = settings.homeworkReminderLead.first().coerceAtLeast(0)
+            val examLead = settings.examReminderLead.first().coerceAtLeast(0)
             val semester = repo.getActiveSemester() ?: return@withLock
             val periods = repo.listPeriods().associateBy { it.number }
             val canceledWeeks = repo.listCancellations(semester.id)
@@ -67,44 +95,54 @@ class ReminderScheduler(
                 .mapValues { entry -> entry.value.associateBy { it.week } }
             val now = System.currentTimeMillis()
 
-            for (course in repo.listCourses(semester.id)) {
+            if (classOn) for (course in repo.listCourses(semester.id)) {
                 val next = nextCourseReminder(
                     course = course,
                     periods = periods,
                     semesterStart = semester.startDate,
                     totalWeeks = semester.totalWeeks,
                     now = now,
-                    leadMinutes = lead,
+                    leadMinutes = classLead,
                     canceledWeeks = canceledWeeks[course.id].orEmpty(),
                     reschedules = reschedulesByCourse[course.id].orEmpty(),
                 ) ?: continue
+                val title = "即将上课：${course.name}"
+                val detail = buildString {
+                    append(next.second)
+                    if (course.classroom.isNotBlank()) append(" · ${course.classroom}")
+                    if (course.teacher.isNotBlank()) append(" · ${course.teacher}")
+                }
                 scheduleExact(
                     requestCode = COURSE_BASE + course.id.toInt(),
                     trigger = next.first,
-                    title = "即将上课：${course.name}",
-                    text = buildString {
-                        append(next.second)
-                        if (course.classroom.isNotBlank()) append(" · ${course.classroom}")
-                        if (course.teacher.isNotBlank()) append(" · ${course.teacher}")
-                    },
+                    title = title,
+                    text = detail,
                     scheduledCodes = scheduledCodes,
                 )
+                earliest = earlier(earliest, ReminderPreview(next.first, title, detail))
             }
 
-            for (homework in repo.observeHomework().first()) {
+            if (homeworkOn) for (homework in repo.observeHomework().first()) {
                 if (homework.done || homework.dueAt <= 0) continue
-                val trigger = homework.dueAt - lead * 60_000L
+                val trigger = homework.dueAt - homeworkLead * 60_000L
                 if (trigger <= now) continue
+                val title = "作业即将截止：${homework.title}"
+                val detail = if (homework.note.isBlank()) {
+                    "还有 ${leadText(homeworkLead)}"
+                } else {
+                    homework.note
+                }
                 scheduleExact(
                     requestCode = HOMEWORK_BASE + homework.id.toInt(),
                     trigger = trigger,
-                    title = "作业即将截止：${homework.title}",
-                    text = homework.note.ifBlank { "记得完成哦" },
+                    title = title,
+                    text = detail,
                     scheduledCodes = scheduledCodes,
                 )
+                earliest = earlier(earliest, ReminderPreview(trigger, title, detail))
             }
 
-            for (exam in repo.observeExams().first()) {
+            if (examOn) for (exam in repo.observeExams().first()) {
                 val startMinute = WeekUtils.parseTime(exam.startTime).takeIf { it >= 0 } ?: (9 * 60)
                 val examStart = Calendar.getInstance().run {
                     timeInMillis = exam.date
@@ -114,23 +152,47 @@ class ReminderScheduler(
                     set(Calendar.MILLISECOND, 0)
                     timeInMillis
                 }
-                val trigger = examStart - lead * 60_000L
+                val trigger = examStart - examLead * 60_000L
                 if (trigger <= now) continue
+                val title = "考试即将开始：${exam.title}"
+                val detail = buildString {
+                    append("${WeekUtils.dateText(examStart)} ${exam.startTime.ifBlank { "09:00" }}")
+                    if (exam.classroom.isNotBlank()) append(" · ${exam.classroom}")
+                }
                 scheduleExact(
                     requestCode = EXAM_BASE + exam.id.toInt(),
                     trigger = trigger,
-                    title = "考试即将开始：${exam.title}",
-                    text = buildString {
-                        append("${WeekUtils.dateText(examStart)} ${exam.startTime.ifBlank { "09:00" }}")
-                        if (exam.classroom.isNotBlank()) append(" · ${exam.classroom}")
-                    },
+                    title = title,
+                    text = detail,
                     scheduledCodes = scheduledCodes,
                 )
+                earliest = earlier(earliest, ReminderPreview(trigger, title, detail))
             }
         } finally {
             prefs.edit().putStringSet(KEY_SCHEDULED_CODES, scheduledCodes.map(Int::toString).toSet()).apply()
+            _next.value = earliest
         }
     }
+
+    /**
+     * 立刻走一遍真实链路：闹钟 3 秒后触发 [ReminderReceiver] → 建通道 → 发通知。
+     *
+     * 「提醒没效果」这类反馈里，一半是通知权限/通道被关了，一半是排期根本没排上，
+     * 但没有一个当场可验证的入口，用户只能等下一次上课。给一个按钮，3 秒就能分辨是哪种。
+     */
+    fun triggerTest() {
+        createChannel()
+        scheduleExact(
+            requestCode = TEST_CODE,
+            trigger = System.currentTimeMillis() + TEST_DELAY_MS,
+            title = "提醒测试",
+            text = "看到这条通知，说明上课/作业提醒是通的。",
+            scheduledCodes = mutableSetOf(),
+        )
+    }
+
+    private fun earlier(current: ReminderPreview?, candidate: ReminderPreview): ReminderPreview =
+        if (current == null || candidate.triggerAt < current.triggerAt) candidate else current
 
     private fun scheduleExact(
         requestCode: Int,
@@ -187,7 +249,17 @@ class ReminderScheduler(
         private const val COURSE_BASE = 1_000_000
         private const val HOMEWORK_BASE = 2_000_000
         private const val EXAM_BASE = 3_000_000
+        private const val TEST_CODE = 9_000_000
+        private const val TEST_DELAY_MS = 3_000L
     }
+}
+
+/** 提前量的人话写法：60 → "1 小时"，90 → "1 小时 30 分钟" */
+internal fun leadText(minutes: Int): String = when {
+    minutes <= 0 -> "到点提醒"
+    minutes % 60 == 0 -> "${minutes / 60} 小时"
+    minutes > 60 -> "${minutes / 60} 小时 ${minutes % 60} 分钟"
+    else -> "$minutes 分钟"
 }
 
 /** 找到整个学期内下一条仍在未来的课程提醒，而不是只搜索未来三周。 */
