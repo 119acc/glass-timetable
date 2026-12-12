@@ -45,12 +45,12 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 打公开版本包（版本号用参数覆盖，见下）：
 
 ```bash
-./gradlew :app:assembleRelease -PversionNameOverride=1.1.0 -PversionCodeOverride=24
+./gradlew :app:assembleRelease -PversionNameOverride=1.2.0 -PversionCodeOverride=26
 ```
 
 ## 版本号
 
-公开版本（tag / Release）和源码默认的开发版本号分开计数，互不干扰：当前公开版 `v1.1.0`，源码默认 `1.10.3 / 26`。
+公开版本（tag / Release）和源码默认的开发版本号分开计数，互不干扰：当前公开版 `v1.2.0`，源码默认 `1.10.3 / 26`。
 
 用户看到的版本号只来自 Release 页；仓库里的 `1.10.x` 是开发过程中的计数，不对外。
 

@@ -1,5 +1,7 @@
 package com.glass.timetable.ui.timetable
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -17,6 +19,8 @@ import com.glass.timetable.data.entity.CourseReschedule
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiDialogScrollContent
@@ -25,6 +29,7 @@ import ui.feice.mochi.basic.MochiSlider
 import ui.feice.mochi.basic.MochiTextField
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.theme.MochiTheme
+import ui.feice.mochi.utils.rememberMochiHaptics
 
 /** 单周调课对话框：只修改当前查看这一周的时间与教室，不动课程的常规设置。 */
 @Composable
@@ -47,24 +52,14 @@ fun RescheduleDialog(
     }
     val mp = maxOf(maxPeriod, startPeriod, endPeriod).coerceAtLeast(1)
 
-    val actions: ImmutableList<MochiDialogAction> = persistentListOf(
-        MochiDialogAction("取消", MochiDialogActionRole.Cancel) { onDismiss() },
-        MochiDialogAction("保存调整", MochiDialogActionRole.Primary) {
-            onSave(weekday, startPeriod, endPeriod, classroom)
-        },
-    ).let {
-        if (existing != null) {
-            (it + MochiDialogAction("恢复原时间", MochiDialogActionRole.Destructive) { onRestore() }).toImmutableList()
-        } else {
-            it
-        }
-    }
+    // 库的 DialogButtons 双震（按下 tick + 松开 confirm），动作按钮自己画。
+    val haptics = rememberMochiHaptics()
 
     ui.feice.mochi.basic.MochiDialog(
         visible = visible,
         onDismissRequest = onDismiss,
         title = "本周调课 · 第 $week 周",
-        actions = actions,
+        actions = persistentListOf<MochiDialogAction>(),
     ) {
         MochiDialogScrollContent(Modifier.heightIn(max = 460.dp)) {
             Text(
@@ -103,6 +98,29 @@ fun RescheduleDialog(
 
             Text("教室", Modifier.padding(top = 6.dp, bottom = 4.dp), color = MochiTheme.colorScheme.onSurfaceVariant)
             MochiTextField(classroom, { classroom = it }, placeholder = "例如：教2-301")
+
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MochiButton(
+                    onClick = { haptics.confirm(); onDismiss() },
+                    style = MochiButtonStyle.Text,
+                    modifier = Modifier.weight(1f),
+                    minHeight = 40.dp,
+                ) { Text("取消") }
+                MochiButton(
+                    onClick = { haptics.confirm(); onSave(weekday, startPeriod, endPeriod, classroom) },
+                    modifier = Modifier.weight(1f),
+                    minHeight = 40.dp,
+                ) { Text("保存调整") }
+                if (existing != null) {
+                    MochiButton(
+                        onClick = { haptics.confirm(); onRestore() },
+                        style = MochiButtonStyle.Text,
+                        modifier = Modifier.weight(1f),
+                        minHeight = 40.dp,
+                    ) { Text("恢复原时间") }
+                }
+            }
         }
     }
 }

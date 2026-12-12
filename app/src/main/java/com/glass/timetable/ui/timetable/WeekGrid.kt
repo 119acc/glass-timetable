@@ -24,6 +24,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -59,6 +60,7 @@ import com.glass.timetable.data.entity.Course
 import com.glass.timetable.data.entity.CourseCancellation
 import com.glass.timetable.data.entity.CourseReschedule
 import com.glass.timetable.data.entity.Period
+import ui.feice.mochi.effect.glass.LocalMochiGlassShadow
 import ui.feice.mochi.theme.MochiTheme
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -76,6 +78,10 @@ private const val DRAG_NONE = 0
 private const val DRAG_BODY = 1
 private const val DRAG_TOP = 2
 private const val DRAG_BOTTOM = 3
+
+/** 课程块的玻璃不要外投影（见 WeekGrid 里 CompositionLocalProvider 处的说明）。
+ *  必须是常量 lambda：每次重组新建一个，局部变量的值就变了，读取方会跟着重组。 */
+private val NoGlassShadowFade: () -> Float = { 0f }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -346,21 +352,28 @@ fun WeekGrid(
                 }
                 Layout(
                     content = {
-                        blocks.forEach { block ->
-                            val lifted = liftedId == block.course.id
-                            val span = block.span
-                            val startTime = periodByNumber[block.start]?.startTime
-                            Box(
-                                Modifier
-                                    .zIndex(if (lifted) 2f else 0f)
-                                    .padding(style.outerPad.dp)
-                                    .then(
-                                        if (lifted) {
-                                            Modifier.shadow(10.dp, RoundedCornerShape(style.corner.dp), clip = false)
-                                        } else {
-                                            Modifier
-                                        },
-                                    )
+                        // 课程块的玻璃不要外投影。
+                        // 投影不是一个「画不画」的小开关：它算进 LiquidFrame 的 reach 里，
+                        // 决定这块玻璃的取样层 / 金字塔 / 面色层 / 收尾层各自要向外扩多少 ——
+                        // 也就是说每块玻璃的 6~7 张离屏纹理都跟它一起变大，填充率和显存一起涨。
+                        // 而课程块是贴在网格上的，本来就看不出投影（截图里块边缘是干净的）。
+                        // 这里给 0，块的玻璃范围收窄一圈 —— 一屏十几块，省的是整屏的填充率。
+                        CompositionLocalProvider(LocalMochiGlassShadow provides NoGlassShadowFade) {
+                            blocks.forEach { block ->
+                                val lifted = liftedId == block.course.id
+                                val span = block.span
+                                val startTime = periodByNumber[block.start]?.startTime
+                                Box(
+                                    Modifier
+                                        .zIndex(if (lifted) 2f else 0f)
+                                        .padding(style.outerPad.dp)
+                                        .then(
+                                            if (lifted) {
+                                                Modifier.shadow(10.dp, RoundedCornerShape(style.corner.dp), clip = false)
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
                                     .pointerInput(block.course.id, block.start, block.span, style.cellHeight) {
                                         // 不拆成「点击 / 长按 / 拖动」三个 detector：
                                         // 长按成功后在同一手势流里接管拖动，Pager 才抢不走横向位移。
@@ -492,6 +505,7 @@ fun WeekGrid(
                                     )
                                 }
                             }
+                        }
                         }
                     },
                 ) { measurables, constraints ->

@@ -27,6 +27,8 @@ android {
         // 这样 APK 里显示公开版本号，而仓库里的默认值继续独立递增，互不干扰。
         versionCode = (project.findProperty("versionCodeOverride") as String?)?.toInt() ?: 26
         versionName = (project.findProperty("versionNameOverride") as String?) ?: "1.10.3"
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -64,6 +66,11 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+
+    // Room 迁移测试要读导出的 schema json，把它们打进 androidTest 的 assets
+    sourceSets {
+        getByName("androidTest").assets.srcDir("$projectDir/schemas")
     }
 }
 
@@ -119,4 +126,13 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
+
+    // 仪器测试（真机 / 模拟器）：Room 迁移 + UI 冒烟
+    androidTestImplementation(composeBom)
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.room:room-testing:2.8.5")
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation(composeBom)
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

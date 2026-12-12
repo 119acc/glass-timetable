@@ -37,9 +37,9 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiDialog
 import ui.feice.mochi.basic.MochiDialogAction
-import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiDialogScrollContent
 import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.MochiSegmentedControl
@@ -48,6 +48,7 @@ import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.picker.MochiColorWell
 import ui.feice.mochi.theme.MochiTheme
+import ui.feice.mochi.utils.rememberMochiHaptics
 
 /**
  * 课程新增 / 编辑对话框。
@@ -95,29 +96,19 @@ fun CourseEditorDialog(
     val conflicts = CourseConflicts.find(draft, courses, tw)
     val existing = editing?.takeIf { it.id != 0L }
 
-    val actions: ImmutableList<MochiDialogAction> = persistentListOf(
-        MochiDialogAction("取消", MochiDialogActionRole.Cancel) { onDismiss() },
-        MochiDialogAction("保存", MochiDialogActionRole.Primary, enabled = draft.name.isNotBlank()) {
-            onSave(draft.copy(endPeriod = draft.endPeriod.coerceAtLeast(draft.startPeriod)))
-        },
-    ).let {
-        if (existing != null && onDuplicate != null) {
-            (it + MochiDialogAction("复制", MochiDialogActionRole.Default) { onDuplicate(existing) }).toImmutableList()
-        } else it
-    }.let {
-        if (existing != null && onDelete != null) {
-            (it + MochiDialogAction("删除", MochiDialogActionRole.Destructive) { onDelete(existing.id) }).toImmutableList()
-        } else it
-    }
+    // 库的 DialogButtons 是「按下 tick + 松开 confirm」，一次点击震两下；
+    // 而且每个动作各占一整行，四个动作把弹窗撑得老高。
+    // 这里不用它的 actions：动作按钮自己画在一行里，只留「选中」那一下震动。
+    val haptics = rememberMochiHaptics()
 
     MochiDialog(
         visible = visible,
         onDismissRequest = onDismiss,
         title = if (editing == null || editing.id == 0L) "新增课程" else "编辑课程",
-        actions = actions,
+        actions = persistentListOf<MochiDialogAction>(),
     ) {
         // 兜底滚动：小屏 + 键盘弹起时仍可滚，正常尺寸下内容一屏放得下（不会出现滚动条）
-        MochiDialogScrollContent(Modifier.heightIn(max = 520.dp)) {
+        MochiDialogScrollContent(Modifier.heightIn(max = 460.dp)) {
             MochiTextField(
                 draft.name,
                 { draft = draft.copy(name = it) },
@@ -125,7 +116,7 @@ fun CourseEditorDialog(
                 placeholder = "课程名称，例如 高等数学",
             )
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MochiTextField(
                     draft.teacher,
@@ -141,10 +132,10 @@ fun CourseEditorDialog(
                 )
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
             ColorDotRow(draft) { draft = it }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
             MochiSegmentedControl(
                 selectedIndex = draft.weekday - 1,
                 onSelect = { draft = draft.copy(weekday = it + 1) },
@@ -152,7 +143,7 @@ fun CourseEditorDialog(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             // 节次：起 / 止 两个步进器并排，比两条滑杆省一半高度，也能精确点
             StepperRow(
                 label = "节次",
@@ -165,7 +156,7 @@ fun CourseEditorDialog(
                 suffix = "节",
             )
 
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             StepperRow(
                 label = "周次",
                 startValue = draft.weekStart,
@@ -177,7 +168,7 @@ fun CourseEditorDialog(
                 suffix = "周",
             )
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             MochiSegmentedControl(
                 selectedIndex = draft.weekParity,
                 onSelect = { draft = draft.copy(weekParity = it) },
@@ -186,7 +177,7 @@ fun CourseEditorDialog(
             )
 
             if (conflicts.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
                     "与「${conflicts.joinToString("、") { it.name }}」时段重叠",
                     color = MochiTheme.colorScheme.error,
@@ -195,7 +186,7 @@ fun CourseEditorDialog(
             }
 
             if (existing != null && shownWeek != null && (onCancelThisWeek != null || onRescheduleThisWeek != null)) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -208,21 +199,71 @@ fun CourseEditorDialog(
                         style = TextStyle(fontSize = 12.sp),
                     )
                     if (onRescheduleThisWeek != null) {
-                        MochiButton(onClick = onRescheduleThisWeek) { Text("调课") }
+                        MochiButton(onClick = onRescheduleThisWeek, minHeight = 32.dp) {
+                            Text("调课", style = TextStyle(fontSize = 12.sp))
+                        }
                     }
                     if (onCancelThisWeek != null) {
-                        MochiButton(onClick = onCancelThisWeek) { Text("停课") }
+                        MochiButton(onClick = onCancelThisWeek, minHeight = 32.dp) {
+                            Text("停课", style = TextStyle(fontSize = 12.sp))
+                        }
                     }
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             MochiTextField(
                 draft.note,
                 { draft = draft.copy(note = it) },
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = "备注（选填）",
             )
+
+            // 动作区自己画：库的 DialogButtons 是「按下 tick + 松开 confirm」双震，
+            // 而且每个动作各占一整行（四个动作就占 220dp，这才是弹窗过长的主因）。
+            // 现在保存独占一行，其余三个挤一行，每个点击只给一下「选中」震动。
+            Spacer(Modifier.height(10.dp))
+            MochiButton(
+                onClick = {
+                    haptics.confirm()
+                    onSave(draft.copy(endPeriod = draft.endPeriod.coerceAtLeast(draft.startPeriod)))
+                },
+                enabled = draft.name.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+                minHeight = 44.dp,
+            ) { Text("保存") }
+
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MochiButton(
+                    onClick = { haptics.confirm(); onDismiss() },
+                    style = MochiButtonStyle.Text,
+                    modifier = Modifier.weight(1f),
+                    minHeight = 34.dp,
+                ) { Text("取消", style = TextStyle(fontSize = 13.sp)) }
+                if (existing != null && onDuplicate != null) {
+                    MochiButton(
+                        onClick = { haptics.confirm(); onDuplicate(existing) },
+                        style = MochiButtonStyle.Text,
+                        modifier = Modifier.weight(1f),
+                        minHeight = 34.dp,
+                    ) { Text("复制", style = TextStyle(fontSize = 13.sp)) }
+                }
+                if (existing != null && onDelete != null) {
+                    MochiButton(
+                        onClick = { haptics.confirm(); onDelete(existing.id) },
+                        style = MochiButtonStyle.Text,
+                        modifier = Modifier.weight(1f),
+                        minHeight = 34.dp,
+                    ) {
+                        Text(
+                            "删除",
+                            color = MochiTheme.colorScheme.error,
+                            style = TextStyle(fontSize = 13.sp),
+                        )
+                    }
+                }
+            }
         }
     }
 }

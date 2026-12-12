@@ -56,7 +56,6 @@ import ui.feice.mochi.theme.MochiGlassStyle
 import ui.feice.mochi.theme.MochiTheme
 import com.glass.timetable.ui.theme.LocalGlassStrength
 import com.glass.timetable.ui.theme.LocalWallpaperBackdrop
-import com.glass.timetable.ui.theme.LocalGlassFrozen
 import kotlin.math.abs
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -143,11 +142,11 @@ fun WeekSwitcher(
                 },
         ) {
             if (strength > 0) {
-                // 显式传 backdrop。冻结（仅翻周）时传 null 走纯色分支；平时（含转场）采样真实壁纸层。
+                // 显式传 backdrop（钉死根层壁纸）：采样源不跟着页面容器走，翻周/转场都不会采到旧内容。
                 // 不用 CompositionLocalProvider（static local 翻转会重建整棵子树 = 卡顿）。
                 MochiGlassSurface(
                     modifier = Modifier.fillMaxSize(),
-                    backdrop = if (LocalGlassFrozen.current) null else (pinned ?: LocalMochiBackdrop.current),
+                    backdrop = pinned ?: LocalMochiBackdrop.current,
                     cornerRadius = 23.dp,
                     material = material,
                 ) {}

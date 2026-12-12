@@ -40,15 +40,14 @@ import com.glass.timetable.data.GridStyle
 import com.glass.timetable.data.WeekUtils
 import com.glass.timetable.data.entity.Course
 import com.glass.timetable.ui.components.GlassListCard
+import com.glass.timetable.ui.components.GlassPanel
 import com.glass.timetable.viewmodel.TimetableViewModel
 import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.effect.glass.MochiGlassSurface
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
-import ui.feice.mochi.theme.MochiGlass
 import ui.feice.mochi.theme.MochiGlassStyle
 import ui.feice.mochi.theme.MochiTheme
 
@@ -253,19 +252,15 @@ private fun HeroCard(
     week: Int,
 ) {
     val colors = MochiTheme.colorScheme
-    val material = MochiGlass(
-        style = MochiGlassStyle.Thick,
-        tint = colors.primary.copy(alpha = 0.14f),
-        adaptive = false,
-        fallback = colors.surface.copy(alpha = 0.86f),
-    )
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         // 116dp 而不是 132dp：底下那排迷你柱已经删了（和「一周分布」是同一份数据，重复了两遍）
         Box(Modifier.fillMaxWidth().height(116.dp)) {
-            MochiGlassSurface(
+            GlassPanel(
                 modifier = Modifier.fillMaxSize(),
-                cornerRadius = 22.dp,
-                material = material,
+                corner = 22.dp,
+                tint = colors.primary.copy(alpha = 0.14f),
+                fallback = colors.surface.copy(alpha = 0.86f),
+                style = MochiGlassStyle.Thick,
             ) {}
             Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {

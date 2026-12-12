@@ -1,6 +1,7 @@
 package com.glass.timetable.ui.grades
 
 import com.glass.timetable.ui.components.GlassListCard
+import com.glass.timetable.ui.components.GlassPanel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,13 +31,12 @@ import ui.feice.mochi.basic.MochiDialogScrollContent
 import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.MochiTextField
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.effect.glass.MochiGlassSurface
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
-import ui.feice.mochi.theme.MochiGlass
+
 import ui.feice.mochi.theme.MochiTheme
 
 @Composable
@@ -206,10 +206,10 @@ private fun GradeEditorDialog(
 
 @Composable
 private fun ScoreCard(modifier: Modifier, label: String, value: String, icon: String, tint: Color) {
-    MochiGlassSurface(
+    GlassPanel(
         modifier = modifier.height(92.dp),
-        cornerRadius = 18.dp,
-        material = MochiGlass(tint = tint.copy(alpha = 0.12f)),
+        corner = 18.dp,
+        tint = tint.copy(alpha = 0.12f),
     ) {
         Column(Modifier.padding(vertical = 14.dp, horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             MochiIonicon(icon, tint = tint)

@@ -1,7 +1,14 @@
 package com.glass.timetable.ui.timetable
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -16,20 +23,26 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -43,7 +56,6 @@ import androidx.compose.ui.unit.sp
 import com.glass.timetable.data.CourseColors
 import com.glass.timetable.data.GridStyle
 import com.glass.timetable.data.entity.Course
-import com.glass.timetable.ui.theme.LocalGlassFrozen
 import com.glass.timetable.ui.theme.LocalGlassStrength
 import com.glass.timetable.ui.theme.LocalWallpaperBackdrop
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
@@ -72,6 +84,7 @@ fun CourseBlockSurface(
     adjusted: Boolean = false,
     lifted: Boolean = false,
     startTime: String? = null,
+    interactionSource: InteractionSource? = null,
 ) {
     val colors = MochiTheme.colorScheme
     val tint = CourseColors.displayTint(course, style, isDark, mono = colors.primary)
@@ -81,7 +94,6 @@ fun CourseBlockSurface(
     val textColor = style.courseTextColor?.let { Color(it) } ?: colors.onSurface
     val subColor = style.courseTextColor?.let { Color(it).copy(alpha = 0.72f) } ?: colors.onSurfaceVariant
     val glassStrength = LocalGlassStrength.current
-    val glassFrozen = LocalGlassFrozen.current
 
     val borderModifier = when {
         lifted -> Modifier.border(2.dp, colors.primary, shape)
@@ -99,91 +111,182 @@ fun CourseBlockSurface(
 
     // 内侧上缘的折射亮线：iOS 26 玻璃最容易被认出来的特征。
     // 没有它，玻璃在平滑背景上就是一块"有色半透明塑料"。
-    val rim = Modifier.drawWithContent {
-        drawContent()
-        drawOutline(
-            outline = shape.createOutline(size, layoutDirection, this),
-            brush = Brush.verticalGradient(
-                colors = listOf(Color.White.copy(alpha = 0.72f), Color.Transparent),
-                endY = size.height * 0.55f,
-            ),
-            style = Stroke(width = 1.6.dp.toPx()),
-        )
+    // 上缘一条强高光（光从上面进来），下缘一条很淡的反向反射（玻璃有厚度才会在底边留一道光），
+    // 两条叠起来才像一块有体积的玻璃；只画上缘的话，块看着还是"纸片"。
+    //
+    // **只在玻璃开着时画**。这条边光就是「液态玻璃」的视觉签名：
+    // 之前无论开关都画，于是关掉液态玻璃之后课程块看上去还是一块玻璃
+    // （用户反馈「关了玻璃课程块还是玻璃效果」）—— 块上剩下的唯一玻璃特征就是它。
+    // 关掉之后是干净的实色块：色膜 + 顶部色条，没有任何高光。
+    // 只在玻璃开着时画。这条边光就是「液态玻璃」的视觉签名：
+    // 之前无论开关都画，于是关掉液态玻璃之后课程块看上去还是一块玻璃
+    // （用户反馈「关了玻璃课程块还是玻璃效果」）—— 块上剩下的唯一玻璃特征就是它。
+    // 关掉之后是干净的实色块：色膜 + 顶部色条，没有任何高光。
+    //
+    // 用 drawWithCache 而不是 drawWithContent：两段渐变 Brush 和 outline 都按 size 算，
+    // 放在 cache 块里只有尺寸变了才重建。drawWithContent 的写法里这四五个对象是**每次重绘**
+    // 都新建一遍 —— 一屏十几块、滑起来每帧都在画，就是一笔白白的分配和 GC。
+    val rim = if (glassStrength > 0) {
+        Modifier.drawWithCache {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val topStroke = Stroke(width = 1.6.dp.toPx())
+            val bottomStroke = Stroke(width = 1.2.dp.toPx())
+            val topBrush = Brush.verticalGradient(
+                colors = listOf(Color.White.copy(alpha = 0.86f), Color.Transparent),
+                endY = size.height * 0.62f,
+            )
+            val bottomBrush = Brush.verticalGradient(
+                colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.18f)),
+                startY = size.height * 0.72f,
+            )
+            onDrawWithContent {
+                drawContent()
+                // 上缘一条强高光（光从上面进来）
+                drawOutline(outline, topBrush, style = topStroke)
+                // 下缘一条很淡的反向反射（玻璃有厚度才会在底边留一道光）
+                drawOutline(outline, bottomBrush, style = bottomStroke)
+            }
+        }
+    } else {
+        Modifier
     }
 
     // 深色模式下颜色池本身是暗色，再叠在暗背景上会整块糊掉，
     // 提亮一点让玻璃有自己的亮度（iOS 深色模式的彩色玻璃也是亮的，不是暗的）。
     // 0.10 就够：0.22 会把饱和色又洗回粉彩，一屏看过去没有分量。
     val glassTint = if (isDark) lerp(tint, Color.White, 0.10f) else tint
-    // 「不透明度」滑杆在开玻璃后曾经完全失效：染色层原来只在 0.66~0.90 之间晃，
-    // 1.36 倍的跨度叠在玻璃自身的模糊+折射上，肉眼根本分不出来（滑到底看着一样）。
-    // 这里把染色层的区间拉开到 0.20~0.94 —— 6 倍多的跨度：
-    // 滑到 30% 是真的能透出壁纸的薄玻璃，滑到 100% 是接近实心的色块，中间的过渡也线性可感。
-    val tintAlpha = (0.20f + 0.74f * a).coerceIn(0f, 1f)
-    val material = remember(glassTint, a, lifted) {
+    // 课程颜色**只由这一层色膜表达**，玻璃只负责折射和模糊。
+    //
+    // 之前颜色由三处共同决定：玻璃 tint（0.20~0.94）、冻结时 fallback（0.34~0.98）、
+    // 以及色膜（0.03~0.22）。三套公式各自调过、互相补偿，结果是同一块课在
+    // 「翻周（backdrop=null 走 fallback）」和「停下（走 AGSL 着色器）」两种状态下颜色对不上：
+    // 翻周时 fallback 0.98 近乎实心，停下后玻璃把背景提亮 90% 再做染色矩阵，颜色被冲淡。
+    // 更糟的是 Mochi 在 Android 12 以下不跑着色器、永远画 fallback，
+    // 所以这个问题只在 Android 12+ 出现 —— 同一份代码，不同机型看到两种颜色。
+    //
+    // 现在把染色从玻璃里摘掉（tint = null），颜色只留色膜一层，
+    // fallback 设成透明（不再叠第二层色）。冻结与非冻结画的是同一层色膜，
+    // 剩下的差别只有「色膜底下是页面背景还是提亮后的玻璃」，色膜越厚差别越小。
+    // 上限留 0.94 而不是 1.0：色膜再厚就把玻璃的模糊和折射全盖住了，
+    // 剩下 6% 刚好够透出一点壁纸，也不会让两态的基底差异（页面背景 vs 提亮后的玻璃）看出来。
+    //
+    // 试过把上限降到 0.88 让玻璃多透出来一些（想要更明显的折射），量下来颜色饱和度从
+    // 保留 93% 掉到 78~84% —— 玻璃那层对背景做了「提亮 + 去饱和」的面色矩阵，
+    // 透出来越多，课程色被冲得越淡，等于把刚修好的问题又放回来一半。所以厚度不动，
+    // 折射感改由「上缘强高光 + 下缘淡反射」这两条边光来表达。
+    val filmAlpha = (0.18f + 0.76f * a).coerceIn(0f, 0.94f)
+
+    // 按压缩放 + 松手回弹：液态玻璃的「软」有一半来自这个 ——
+    // 手指按下去块会缩一圈，抬手用低阻尼弹簧弹回并过冲一点，是「果冻回弹」而不是「线性弹回」。
+    //
+    // 参数按「要一眼看得出」调，不是按「真实物理」调：
+    // 缩放 0.94（缩 6%，一屏十几块同时看也明显）、ζ=0.32 让它弹回来时过冲约 3%、
+    // 刚度用 Medium 而不是 MediumLow —— 前者 1500、后者 400，MediumLow 的回弹慢到像没弹。
+    // 缩放走 graphicsLayer，玻璃的着色器只画一次，每帧只做一次图层变换，不重新跑 AGSL。
+    //
+    // 手势在这里自己盯：用 Initial 阶段旁听、不消费任何事件，所以 WeekGrid 那套
+    // 「长按抬起 + 拖动 + 点开详情」的手势完全不受影响，也不需要把按下状态从外面传进来。
+    // 抬手放在 finally 里，手势被取消（翻周、块被移除）时光晕不会卡在亮着。
+    // 外部传进来的只读源没法往里发事件，这里要能自己发（按下 / 抬手），
+    // 所以只要可变的那一种；不传就自己建一个。
+    val fallbackSource = remember { MutableInteractionSource() }
+    val pressSource: MutableInteractionSource = interactionSource as? MutableInteractionSource ?: fallbackSource
+    val pressScale = remember { Animatable(1f) }
+    val pressed = pressSource.collectIsPressedAsState().value
+    LaunchedEffect(pressed) {
+        pressScale.animateTo(
+            if (pressed) 0.94f else 1f,
+            spring(dampingRatio = 0.32f, stiffness = Spring.StiffnessMedium),
+        )
+    }
+    val pressInput = Modifier.pointerInput(pressSource) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val press = PressInteraction.Press(down.position)
+            pressSource.tryEmit(press)
+            try {
+                // 只等手指离开，不看位移、不判断方向：缩放在按下那一刻就该压下去，
+                // 之后无论是滑走、抬起还是被长按接管，都只等它松手。
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) break
+                }
+            } finally {
+                pressSource.tryEmit(PressInteraction.Release(press))
+            }
+        }
+    }
+
+    val material = remember(lifted) {
         MochiGlass(
             // 只有被拿起来的块用厚玻璃（块大、瞬时、看得清），常态用 Regular：
             // 一屏十几块全是 Thick 时每块都要多跑一层全分辨率收尾，滑动明显掉帧。
             style = if (lifted) MochiGlassStyle.Thick else MochiGlassStyle.Regular,
-            tint = glassTint.copy(alpha = tintAlpha),
-            // 冻结期（backdrop=null 走纯色分支）直接用这个色。同样跟 a 走，
-            // 否则「半透明」的设置在翻周的那几帧会突然变成实心块，颜色跳一下。
-            fallback = glassTint.copy(alpha = (0.34f + 0.64f * a).coerceIn(0f, 1f)),
+            // 不染色：留着 tint 会重新引入按背景亮度插值的 vibrantColorMatrix，
+            // 浅色壁纸下又被冲淡，等于回到老问题。颜色统一交给下面的色膜。
+            tint = null,
+            // 冻结期（backdrop=null 走纯色分支）必须透明：色已经由色膜画了，
+            // 这里再上一次色就是叠两层，翻周时会比停下深一档。
+            fallback = Color.Transparent,
             // 自适应亮度要每 250ms 做一次 PixelCopy，一屏十几块就是每秒几十次截图，
-            // 课表滑动会直接卡死；块上的文字对比度靠 fallback 和色条保证即可。
+            // 课表滑动会直接卡死；块上的文字对比度靠色膜和色条保证即可。
             adaptive = false,
         )
     }
     val pinnedBackdrop = LocalWallpaperBackdrop.current
 
-    if (glassStrength > 0) {
-        // 显式传 backdrop 参数（不用 CompositionLocalProvider）：LocalMochiBackdrop 是 static，
-        // 翻转它的 provides 会重建整棵子树 = 卡顿。冻结（仅翻周）时传 null 走纯色分支、
-        // 采样整个跳过；平时（含转场）直接采样真实壁纸层，一打开就是玻璃。
-        MochiGlassSurface(
-            modifier = modifier
-                .shadow(
-                    elevation = if (lifted) 12.dp else 3.dp,
-                    shape = shape,
-                    clip = false,
-                    ambientColor = tint.copy(alpha = 0.55f),
-                    spotColor = Color.Transparent,
-                )
-                .clip(shape)
-                .then(borderModifier)
-                .then(rim),
-            backdrop = if (glassFrozen) null else (pinnedBackdrop ?: LocalMochiBackdrop.current),
-            cornerRadius = style.corner.dp,
-            material = material,
-        ) {
-            // 玻璃会把课程色折射淡：壁纸偏白时一块饱和的珊瑚/薄荷会被洗成「淡淡的影子」，
-            // 一屏课表看着像没上色。这里在玻璃之上再压一层薄色膜把颜色锁住。
-            // 厚度跟着 a 走但**上限压到 0.22**：染色层已经把不透明度表达出来了，
-            // 这层再厚就会把「滑到 30%」又拉回实心，滑杆等于白调。
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(tint.copy(alpha = (0.03f + 0.13f * a).coerceIn(0f, 0.22f))),
-            )
+    // 唯一的颜色层。玻璃本身不染色，这里直接按滑杆给不透明度：
+    // 滑到 30% 是真能透出壁纸的薄色，滑到 100% 是接近实心的块，中间线性可感。
+    // 不用 `tint` 而用 `glassTint`：深色模式下那 10% 的提亮要一起带上，
+    // 否则色膜会和边框、色条（都用 glassTint 提亮过）对不上。
+    //
+    // 玻璃开着时色膜按上浅下深走一道极缓的渐变：平均颜色不变，但块有了「厚度」。
+    // **玻璃关掉时改成纯色平涂**：没有边光、没有阴影，再留着上下渐变就还是一块「有体积的玻璃」。
+    // 玻璃开 / 关的颜色本身一致（同一层色膜同一档不透明度）——
+    // 开关玻璃只该改变「有没有模糊和边光」，不该改变课程是什么颜色。
+    val film = if (glassStrength > 0) {
+        Brush.verticalGradient(
+            listOf(
+                glassTint.copy(alpha = filmAlpha),
+                glassTint.copy(alpha = (filmAlpha * 0.95f).coerceIn(0f, 1f)),
+            ),
+        )
+    } else {
+        SolidColor(glassTint.copy(alpha = filmAlpha))
+    }
+
+    Box(
+        modifier
+            .then(pressInput)
+            .graphicsLayer {
+                scaleX = pressScale.value
+                scaleY = pressScale.value
+            }
+            .then(borderModifier),
+    ) {
+        if (glassStrength > 0) {
+            // 显式传 backdrop 而不是靠 CompositionLocalProvider：static local 一翻就整棵子树重建。
+            // 只画玻璃、不带内容：色膜和文字要放进下面那个**裁到块形**的容器里，
+            // 否则块顶那条色条是方的，会从圆角轮廓里冒出两个方角（看上去就是块上多了一条线）。
+            MochiGlassSurface(
+                modifier = Modifier.matchParentSize(),
+                backdrop = pinnedBackdrop ?: LocalMochiBackdrop.current,
+                cornerRadius = style.corner.dp,
+                material = material,
+            ) {}
+        }
+        // 色膜 + 文字共用一个裁切容器：整块只有这一个形状，任何一层都不会越出圆角。
+        // 色膜直接当这个容器的背景画（不再多套一个 Box）：一屏十几块，少一层布局就少一份
+        // 每帧的测量/绘制遍历，而且少一个 RenderNode。
+        Box(Modifier.matchParentSize().clip(shape).background(film)) {
+            // 色膜压在玻璃**之上**：玻璃本身不染色（tint = null），只负责模糊和折射，
+            // 课程颜色全部由这一层表达。
             BlockContent(course, style, tint, a, s, textColor, subColor, span, adjusted, startTime, lifted)
         }
-    } else {
-        // 玻璃关闭：改用实心色块，而不是淡渐变。
-        // 原来的 0.42 / 0.26 是「半透明叠在壁纸上」，浅色粉彩在浅背景上几乎看不出颜色，
-        // 关掉玻璃反而像没上色。这里直接上接近实色的填充（深色模式先压暗一档），
-        // 保证关玻璃时颜色比开玻璃更实、更清楚。
-        val fill = if (isDark) lerp(tint, Color.Black, 0.12f) else tint
-        val topA = (0.96f * a).coerceIn(0.12f, 1f)
-        val bottomA = (0.84f * a).coerceIn(0.10f, 1f)
-        Box(
-            modifier
-                .clip(shape)
-                .background(
-                    Brush.verticalGradient(listOf(fill.copy(alpha = topA), fill.copy(alpha = bottomA))),
-                )
-                .then(borderModifier),
-        ) {
-            BlockContent(course, style, tint, a, s, textColor, subColor, span, adjusted, startTime, lifted)
+        // 上缘折射亮线最后一个画：压在色膜上面才看得见（这就是玻璃的视觉签名）。
+        if (glassStrength > 0) {
+            Box(Modifier.matchParentSize().then(rim))
         }
     }
 }

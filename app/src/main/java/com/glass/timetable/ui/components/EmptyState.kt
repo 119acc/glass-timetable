@@ -11,12 +11,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.effect.glass.MochiGlassSurface
 import ui.feice.mochi.icons.MochiIonicon
-import ui.feice.mochi.theme.MochiGlass
 import ui.feice.mochi.theme.MochiTheme
 
-/** 玻璃质感的空状态提示。 */
+/** 玻璃质感的空状态提示（玻璃关闭时退回同形状的纯色面板，见 [Panel]）。 */
 @Composable
 fun EmptyState(message: String, modifier: Modifier = Modifier, icon: String = "ellipse") {
     Column(
@@ -24,10 +22,11 @@ fun EmptyState(message: String, modifier: Modifier = Modifier, icon: String = "e
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        MochiGlassSurface(
+        GlassPanel(
             modifier = Modifier.fillMaxWidth().height(150.dp),
-            cornerRadius = 28.dp,
-            material = MochiGlass(tint = MochiTheme.colorScheme.primary.copy(alpha = 0.10f)),
+            corner = 28.dp,
+            tint = MochiTheme.colorScheme.primary.copy(alpha = 0.10f),
+            fallback = MochiTheme.colorScheme.surface.copy(alpha = 0.90f),
         ) {
             Column(Modifier.padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 MochiIonicon(icon, tint = MochiTheme.colorScheme.primary)

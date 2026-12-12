@@ -3,8 +3,8 @@ package com.glass.timetable.ui.timetable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,9 +12,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -31,17 +31,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.widget.Toast
 import com.glass.timetable.data.CourseConflicts
 import com.glass.timetable.data.WeekUtils
-import com.glass.timetable.ui.theme.LocalGlassFrozen
 import com.glass.timetable.data.entity.Course
 import com.glass.timetable.ui.components.EmptyState
+import com.glass.timetable.ui.components.GlassPanel
 import com.glass.timetable.ui.components.shareTimetableImage
 import com.glass.timetable.viewmodel.TimetableViewModel
 import kotlinx.coroutines.launch
@@ -51,10 +51,8 @@ import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.effect.glass.MochiGlassSurface
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
-import ui.feice.mochi.theme.MochiGlass
 import ui.feice.mochi.theme.MochiTheme
 
 /** 周切换的滚动弹簧：默认的 pager 动画偏软，翻一周要 400ms 才停稳。 */
@@ -63,25 +61,6 @@ private val WeekScrollSpec = spring<Float>(
     stiffness = 900f,
     visibilityThreshold = 0.5f,
 )
-
-/**
- * 左右翻周期间把玻璃切成实色渲染。
- *
- * 三页网格同时在屏幕上移动时，每个课程块、每张卡片都是一次离屏采样 + shader，
- * 横向拖拽的手感就是被这些采样磨钝的；冻结后这些成本直接归零。
- *
- * 单独立一个函数的原因：`isScrollInProgress` 只在这里被读到，
- * 所以「开始滑 / 滑完」只会让这个包装重组，不会连带整页状态重走一遍。
- */
-@Composable
-private fun FreezeGlassWhilePagerScrolls(
-    pagerState: androidx.compose.foundation.pager.PagerState,
-    content: @Composable () -> Unit,
-) {
-    val outer = LocalGlassFrozen.current
-    val scrolling = pagerState.isScrollInProgress
-    CompositionLocalProvider(LocalGlassFrozen provides (outer || scrolling), content = content)
-}
 
 @Composable
 fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
@@ -134,6 +113,8 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
     // 每帧都 record 整片网格，是上下滑动「发涩」的主要来源之一
     // （一屏十几块玻璃 + 整页内容每帧重录一遍）。
     var capturing by remember { mutableStateOf(false) }
+    // 自己持有列表状态：分享时需要知道当前滚到哪，也方便以后做「滚回今天」。
+    val listState = rememberLazyListState()
     // 真等久了（冷启动开库）才出转圈：正常情况下 ready 一两帧就到了，
     // 立刻画转圈反而会闪一下。
     var slowLoading by remember { mutableStateOf(false) }
@@ -149,6 +130,8 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         MochiLazyCompactTitleScaffold(
             background = Color.Transparent,
+            // 列表状态由本页持有，只为了能把「正在上下滚」这个信号交给课程块
+            listState = listState,
             // 紧凑标题栏：原来的一整块大标题（约 90dp）把课表往下压了快一格，
             // 而「这是课表」这件事标签栏第一项已经写着了，标题只保留一行 inline 小字 + 两个操作。
             title = "课表",
@@ -232,13 +215,9 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                             }
                         }
                     ) {
-                        // 翻周的过程中冻结玻璃：三页网格同时在动，每个课程块都是一次离屏采样 +
-                        // shader，横向拖拽会被这些采样拖住（就是「滑起来发涩」的手感）。
-                        // 冻结期间改画实色，落位后立刻恢复玻璃 —— 采样成本从每帧十几次降到 0。
-                        //
-                        // 单独包一层：`isScrollInProgress` 的读取被关在这个小函数里，
-                        // 滑动开始/结束只会重组这个小包装，不会把整个课表页（含四个弹窗的状态）重走一遍。
-                        FreezeGlassWhilePagerScrolls(pagerState) {
+                        // 翻周不冻结玻璃：库的 GlassScroll（滚动期间降分辨率）和 motionKey
+                        // （刚性位移复用取样）已经处理了运动中的开销，外面再冻一次只是把
+                        // 几十块玻璃的节点整批拆装一遍 —— 那才是「起手卡一下」的来源。
                         WeekPager(
                             courses = courses,
                             periods = periods,
@@ -282,17 +261,13 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                                 detail = courses.firstOrNull { it.id == clicked.id } ?: clicked
                             },
                         )
-                        }
                         // 整学期还没有任何课程时，在网格中央给一条轻量引导（不拦截点击，点空格仍可添加）。
                         if (courses.isEmpty()) {
-                            MochiGlassSurface(
+                            GlassPanel(
                                 modifier = Modifier.align(Alignment.Center).width(248.dp).height(86.dp),
-                                cornerRadius = 20.dp,
-                                material = MochiGlass(
-                                    tint = MochiTheme.colorScheme.primary.copy(alpha = 0.10f),
-                                    adaptive = false,
-                                    fallback = MochiTheme.colorScheme.surface.copy(alpha = 0.86f),
-                                ),
+                                corner = 20.dp,
+                                tint = MochiTheme.colorScheme.primary.copy(alpha = 0.10f),
+                                fallback = MochiTheme.colorScheme.surface.copy(alpha = 0.86f),
                             ) {
                                 Column(
                                     Modifier.fillMaxSize().padding(horizontal = 18.dp),
@@ -352,13 +327,6 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                             }
                         }
                     }
-                }
-                item {
-                    Text(
-                        "点击空白格添加，点击卡片查看详情，长按卡片可拖动 / 上下拉伸调整时间 · 共 ${courses.size} 条排课",
-                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        color = MochiTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
             // 为悬浮标签栏 + 手势条留出底部空间，避免最后一行内容被遮挡。

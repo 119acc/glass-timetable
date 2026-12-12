@@ -6,7 +6,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawOutline
@@ -14,7 +14,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
-import com.glass.timetable.ui.theme.LocalGlassFrozen
 import com.glass.timetable.ui.theme.LocalGlassStrength
 import com.glass.timetable.ui.theme.LocalWallpaperBackdrop
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
@@ -46,7 +45,6 @@ fun GlassListCard(
     content: @Composable () -> Unit,
 ) {
     val strength = LocalGlassStrength.current
-    val frozen = LocalGlassFrozen.current
     val colors = MochiTheme.colorScheme
     if (strength <= 0) {
         MochiListCard(modifier, content = content)
@@ -55,16 +53,17 @@ fun GlassListCard(
     val light = colors.surface.luminance() > 0.5f
     val shape = remember { RoundedCornerShape(GlassCardCorner) }
     val rim = remember(shape) {
-        Modifier.drawWithContent {
-            drawContent()
-            drawOutline(
-                outline = shape.createOutline(size, layoutDirection, this),
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.32f), Color.Transparent),
-                    endY = size.height * 0.5f,
-                ),
-                style = Stroke(width = 1.2.dp.toPx()),
+        Modifier.drawWithCache {
+            val brush = Brush.verticalGradient(
+                colors = listOf(Color.White.copy(alpha = 0.32f), Color.Transparent),
+                endY = size.height * 0.5f,
             )
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val stroke = Stroke(width = 1.2.dp.toPx())
+            onDrawWithContent {
+                drawContent()
+                drawOutline(outline, brush, style = stroke)
+            }
         }
     }
     // 材质与配色强相关，缓存起来避免每次重组都新建对象（玻璃内部按材质做缓存键）
@@ -82,27 +81,17 @@ fun GlassListCard(
             adaptive = false,
         )
     }
-    // 冻结（仅翻周时）走纯色分支用的材质：fallback 提到接近实底，观感贴原来的磨砂卡。
-    // tint 设 null：纯色分支里 AGSL 仍会叠 tint，去掉它颜色最干净。
-    val frozenMaterial = remember(colors.surface) {
-        MochiGlass(
-            style = MochiGlassStyle.Regular,
-            tint = null,
-            fallback = colors.surface.copy(alpha = 0.94f),
-            adaptive = false,
-        )
-    }
     val pinned = LocalWallpaperBackdrop.current
 
     Box(modifier.fillMaxWidth()) {
         // 显式传 backdrop 参数（不靠 CompositionLocalProvider）：
         // LocalMochiBackdrop 是 staticCompositionLocalOf，翻转 provides 会让整棵子树重建 = 卡顿。
-        // 冻结（翻周）时传 null → 走纯色分支，采样整个跳过；平时传真实壁纸层（转场中也是）。
+        // 钉死根层壁纸：切页时玻璃还在采样上一页的内容 —— 那正是「卡片上一块糊一块清」的来源。
         MochiGlassSurface(
             modifier = Modifier.matchParentSize().then(rim),
-            backdrop = if (frozen) null else (pinned ?: LocalMochiBackdrop.current),
+            backdrop = pinned ?: LocalMochiBackdrop.current,
             cornerRadius = GlassCardCorner,
-            material = if (frozen) frozenMaterial else material,
+            material = material,
         ) {}
         MochiListCard(
             Modifier.fillMaxWidth(),

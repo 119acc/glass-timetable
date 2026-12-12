@@ -123,9 +123,20 @@ class TimetableViewModel : ViewModel() {
      */
     // 学期查过 + 课程查过才算 ready。学期为真时 currentWeek 已按真实 startDate 算出，
     // 此时 UI 才创建 pager，initialPage 直接是本周，不会先画第 1 周再跳过去。
-    val ready: StateFlow<Boolean> = semesterQueried
-        .combine(coursesQueried) { semOk, coursesOk -> semOk && coursesOk }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    //
+    // **没有学期时不能等课程那一路**：courses 走 `activeSemester.flatMapLatest`，
+    // 学期为 null 时它给的是 `flowOf(emptyList())`，按设计**不会**置 coursesQueried
+    // （否则会闪一次空态）。于是「库是空的、又没有 active 学期」这种状态（数据被清、
+    // 或者上一次 seeding 写了一半就被系统杀掉）会永远等不到 ready —— 界面卡在转圈上，
+    // 而正确行为是立刻显示「还没有学期，去设置里新建」。
+    // 所以学期真查过一轮、且确实没有学期时，直接算就绪。
+    val ready: StateFlow<Boolean> = combine(
+        semesterQueried,
+        activeSemester,
+        coursesQueried,
+    ) { semOk, semester, coursesOk ->
+        semOk && (coursesOk || semester == null)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     fun upsertCourse(course: Course) = viewModelScope.launch {
         repo.upsertCourse(course)

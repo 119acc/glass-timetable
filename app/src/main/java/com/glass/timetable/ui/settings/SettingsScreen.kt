@@ -33,10 +33,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -68,7 +68,6 @@ import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.MochiTextField
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
@@ -251,7 +250,17 @@ private fun SettingsScreen(
                         trailing = {
                             MochiSwitch(
                                 checked = glassStrength > 0,
-                                onCheckedChange = { vm.settings.setGlassStrength(if (it) 2 else 0) },
+                                // 换玻璃强度等于换一整套材质（MochiTheme 的 static 局部变量），
+                                // 全场几十块玻璃会在同一帧里重建。和开关自己的动画挤在一帧，
+                                // 就是「一点就顿一下」。推后一帧：先让开关动起来，重建落在下一帧。
+                                // 一帧 ≈ 16ms，看不出延迟，但两件事不再抢同一帧。
+                                onCheckedChange = { on ->
+                                    val target = if (on) 2 else 0
+                                    scope.launch {
+                                        withFrameNanos { }
+                                        vm.settings.setGlassStrength(target)
+                                    }
+                                },
                             )
                         },
                     )

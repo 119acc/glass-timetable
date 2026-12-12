@@ -27,6 +27,7 @@ import ui.feice.mochi.basic.MochiDialogScrollContent
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.theme.MochiTheme
+import ui.feice.mochi.utils.rememberMochiHaptics
 
 /**
  * 课程详情（只读）。
@@ -55,14 +56,14 @@ fun CourseDetailDialog(
     val canAdjust = course.id != 0L && course.occursInWeek(week)
     val hasRoom = !classroomText.isNullOrBlank()
 
+    // 库的 DialogButtons 是「按下 tick + 松开 confirm」双震，自己画动作行只震一下。
+    val haptics = rememberMochiHaptics()
+
     MochiDialog(
         visible = visible,
         onDismissRequest = onDismiss,
         title = "课程详情",
-        actions = persistentListOf(
-            MochiDialogAction("关闭", MochiDialogActionRole.Cancel) { onDismiss() },
-            MochiDialogAction("编辑", MochiDialogActionRole.Primary) { onEdit() },
-        ),
+        actions = persistentListOf<MochiDialogAction>(),
     ) {
         MochiDialogScrollContent(Modifier.heightIn(max = 420.dp)) {
             // —— 课程名：标题（第一行永远是它，和课表块里的层级一致）——
@@ -133,6 +134,22 @@ fun CourseDetailDialog(
                         Text("本周停课", style = TextStyle(fontSize = 13.sp))
                     }
                 }
+            }
+
+            // —— 动作：库动作区双震，自己画 ——
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MochiButton(
+                    onClick = { haptics.confirm(); onDismiss() },
+                    style = MochiButtonStyle.Text,
+                    modifier = Modifier.weight(1f),
+                    minHeight = 40.dp,
+                ) { Text("关闭") }
+                MochiButton(
+                    onClick = { haptics.confirm(); onEdit() },
+                    modifier = Modifier.weight(1f),
+                    minHeight = 40.dp,
+                ) { Text("编辑") }
             }
         }
     }
