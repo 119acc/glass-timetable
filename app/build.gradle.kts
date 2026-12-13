@@ -110,6 +110,10 @@ dependencies {
     implementation("io.github.feice11:mochi-compose:0.3.0")
     implementation("io.github.feice11:mochi-icons:0.3.0")
 
+    // 农历 / 节气 / 传统节日（纯 Java，无 Android 依赖，仅用 java.util.Date）。
+    // 只做日期换算与取名字，不联网、不碰日历 UI。
+    implementation("cn.6tail:lunar:1.7.9")
+
     // Room: local SQLite persistence
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
@@ -135,4 +139,19 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation(composeBom)
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+/**
+ * Compose 编译器配置。
+ *
+ * [stabilityConfigurationFile]：把 java.time 的值类型登记成 stable（见项目根的
+ * `compose_stability.conf`）。不登记的话，任何带 LocalDate 参数的 composable 都会被判成
+ * 「不可跳过」—— 日历页拖动时 35 个格子每帧重组，主要就是这一条造成的。
+ *
+ * [reportsDestination]：编译后生成 `*-composables.txt`，能直接看到每个 composable
+ * 是不是 skippable / restartable，用来核对优化有没有真的生效。
+ */
+composeCompiler {
+    stabilityConfigurationFiles.add(rootProject.layout.projectDirectory.file("compose_stability.conf"))
+    reportsDestination = layout.buildDirectory.dir("compose_reports")
 }

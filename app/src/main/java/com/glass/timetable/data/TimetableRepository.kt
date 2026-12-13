@@ -9,6 +9,7 @@ import com.glass.timetable.data.dao.ExamDao
 import com.glass.timetable.data.dao.GradeDao
 import com.glass.timetable.data.dao.HomeworkDao
 import com.glass.timetable.data.dao.PeriodDao
+import com.glass.timetable.data.dao.ScheduleEventDao
 import com.glass.timetable.data.dao.SemesterDao
 import com.glass.timetable.data.entity.Course
 import com.glass.timetable.data.entity.CourseCancellation
@@ -17,6 +18,7 @@ import com.glass.timetable.data.entity.Exam
 import com.glass.timetable.data.entity.Grade
 import com.glass.timetable.data.entity.Homework
 import com.glass.timetable.data.entity.Period
+import com.glass.timetable.data.entity.ScheduleEvent
 import com.glass.timetable.data.entity.Semester
 import kotlinx.coroutines.flow.Flow
 
@@ -31,6 +33,7 @@ data class TimetableSnapshot(
     val grades: List<Grade> = emptyList(),
     val cancellations: List<CourseCancellation> = emptyList(),
     val reschedules: List<CourseReschedule> = emptyList(),
+    val events: List<ScheduleEvent> = emptyList(),
 )
 
 class TimetableRepository(
@@ -43,6 +46,7 @@ class TimetableRepository(
     private val gradeDao: GradeDao,
     private val cancellationDao: CourseCancellationDao,
     private val rescheduleDao: CourseRescheduleDao,
+    private val eventDao: ScheduleEventDao,
 ) {
     fun observeActiveSemester(): Flow<Semester?> = semesterDao.observeActive()
     fun observeSemesters(): Flow<List<Semester>> = semesterDao.observeAll()
@@ -57,6 +61,7 @@ class TimetableRepository(
         cancellationDao.observeBySemester(semesterId)
     fun observeReschedules(semesterId: Long): Flow<List<CourseReschedule>> =
         rescheduleDao.observeBySemester(semesterId)
+    fun observeEvents(): Flow<List<ScheduleEvent>> = eventDao.observeAll()
 
     suspend fun getActiveSemester(): Semester? = semesterDao.getActive()
     suspend fun listPeriods(): List<Period> = periodDao.listAll()
@@ -68,6 +73,7 @@ class TimetableRepository(
         cancellationDao.listBySemester(semesterId)
     suspend fun listReschedules(semesterId: Long): List<CourseReschedule> =
         rescheduleDao.listBySemester(semesterId)
+    suspend fun listEvents(): List<ScheduleEvent> = eventDao.listAll()
 
     /** 在同一个 Room 事务里读取一致快照，避免导出时混用不同 StateFlow 的新旧值。 */
     suspend fun snapshot(): TimetableSnapshot = database.withTransaction {
@@ -80,6 +86,7 @@ class TimetableRepository(
             grades = gradeDao.listAll(),
             cancellations = cancellationDao.listAll(),
             reschedules = rescheduleDao.listAll(),
+            events = eventDao.listAll(),
         )
     }
 
@@ -141,6 +148,10 @@ class TimetableRepository(
         if (h.id == 0L) homeworkDao.insert(h) else { homeworkDao.update(h); h.id }
     suspend fun deleteHomework(id: Long) = homeworkDao.deleteById(id)
 
+    suspend fun upsertEvent(e: ScheduleEvent): Long =
+        if (e.id == 0L) eventDao.insert(e) else { eventDao.update(e); e.id }
+    suspend fun deleteEvent(id: Long) = eventDao.deleteById(id)
+
     suspend fun upsertExam(e: Exam): Long =
         if (e.id == 0L) examDao.insert(e) else { examDao.update(e); e.id }
     suspend fun deleteExam(id: Long) = examDao.deleteById(id)
@@ -190,6 +201,7 @@ class TimetableRepository(
 
         homeworkDao.clear()
         examDao.clear()
+        eventDao.clear()
         gradeDao.clear()
         cancellationDao.clear()
         rescheduleDao.clear()
@@ -251,6 +263,8 @@ class TimetableRepository(
                 note = it.note,
             )
         })
+        require(model.events.all { it.title.isNotBlank() && it.date >= 0 && it.remindLead in 0..1440 })
+        eventDao.insertAll(model.events.map { BackupModelMapper.run { it.toEntity() } })
         require(model.grades.all {
             it.courseName.isNotBlank() && it.credits in 0f..30f && it.score in 0f..100f
         })

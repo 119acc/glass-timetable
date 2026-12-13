@@ -13,6 +13,7 @@ import com.glass.timetable.data.dao.ExamDao
 import com.glass.timetable.data.dao.GradeDao
 import com.glass.timetable.data.dao.HomeworkDao
 import com.glass.timetable.data.dao.PeriodDao
+import com.glass.timetable.data.dao.ScheduleEventDao
 import com.glass.timetable.data.dao.SemesterDao
 import com.glass.timetable.data.entity.Course
 import com.glass.timetable.data.entity.CourseCancellation
@@ -21,20 +22,22 @@ import com.glass.timetable.data.entity.Exam
 import com.glass.timetable.data.entity.Grade
 import com.glass.timetable.data.entity.Homework
 import com.glass.timetable.data.entity.Period
+import com.glass.timetable.data.entity.ScheduleEvent
 import com.glass.timetable.data.entity.Semester
 
 @Database(
     entities = [
         Course::class, Semester::class, Period::class, Homework::class, Exam::class, Grade::class,
-        CourseCancellation::class, CourseReschedule::class,
+        CourseCancellation::class, CourseReschedule::class, ScheduleEvent::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5),
+        AutoMigration(from = 5, to = 6),
     ],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -46,6 +49,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun gradeDao(): GradeDao
     abstract fun courseCancellationDao(): CourseCancellationDao
     abstract fun courseRescheduleDao(): CourseRescheduleDao
+    abstract fun scheduleEventDao(): ScheduleEventDao
 
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null

@@ -21,9 +21,12 @@
 | AndroidX：core-ktx / activity-compose / lifecycle-* | 1.15.0 / 1.10.1 / 2.8.7 | Apache-2.0 | https://developer.android.com/jetpack |
 | kotlinx-serialization-json | 1.13.0 | Apache-2.0 | https://github.com/Kotlin/kotlinx.serialization |
 | kotlinx-collections-immutable | 0.5.2 | Apache-2.0 | https://github.com/Kotlin/kotlinx.collections.immutable |
+| 6tail Lunar（`cn.6tail:lunar`） | 1.7.9 | MIT | https://github.com/6tail/lunar-java |
 | JUnit 4（仅单元测试，不进 APK） | 4.13.2 | Eclipse Public License 1.0 | https://junit.org/junit4/ |
 
 说明：`mochi-compose` 内部拼接了 Kyant0 的 Capsule / AndroidLiquidGlass 与 Cresto 的 overscroll 弹簧实现，这些上游同为 Apache-2.0，随 Mochi 一起以 Apache-2.0 分发。
+
+**关于 `cn.6tail:lunar`（日历页的历法来源）**：本项目日历页的农历日期、二十四节气、传统节日（春节 / 除夕 / 端午 / 七夕 / 中秋 / 重阳 / 腊八 / 小年等），以及月历格子里那行小字，全部由这个库计算得出。它是纯 Java 实现、不依赖 Android、不联网、不内置年表，按天文历法推算，任意年份都能算（所以不需要每年更新节日表）。本项目只调用它的日期换算与命名接口（`Solar` / `Lunar`），没有修改其源码；库以 MIT 分发，版权归原作者 6tail 所有。
 
 ## 2. 图标：Ionicons 8.1.0（MIT）
 
@@ -75,5 +78,5 @@ THE SOFTWARE.
 |---|---|
 | MIT（本项目代码） | [LICENSE](LICENSE) |
 | Apache-2.0（Mochi / Kyant0 / AndroidX / kotlinx 及本节提到的上游） | [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt) |
-| MIT（Ionicons、shiguang_warehouse） | 本文第 2 节；shiguang_warehouse 的全文见其[仓库 LICENSE](https://github.com/ShiGuangSchedule/shiguang_warehouse/blob/main/LICENSE) |
+| MIT（Ionicons、shiguang_warehouse、6tail Lunar） | 本文第 2 节；shiguang_warehouse 与 6tail lunar 的全文见各自[仓库](https://github.com/ShiGuangSchedule/shiguang_warehouse/blob/main/LICENSE) / [LICENSE](https://github.com/6tail/lunar-java/blob/master/LICENSE) |
 | EPL-1.0（JUnit，仅测试） | https://www.eclipse.org/legal/epl-v10.html |

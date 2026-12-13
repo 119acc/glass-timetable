@@ -7,8 +7,10 @@ import androidx.compose.ui.platform.LocalContext
 import android.content.Intent
 import android.net.Uri
 import com.glass.timetable.BuildConfig
+import com.glass.timetable.data.UpdateCheck
 import com.glass.timetable.data.UpdateChecker
 import com.glass.timetable.data.UpdateInfo
+import com.glass.timetable.ui.components.UpdateDialog
 import ui.feice.mochi.basic.MochiDialog
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
@@ -42,6 +44,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glass.timetable.ui.components.AnimatedBackground
 import com.glass.timetable.ui.components.rememberBackgroundImage
 import com.glass.timetable.ui.components.rememberBackgroundPhase
+import com.glass.timetable.ui.calendar.CalendarScreen
 import com.glass.timetable.ui.grades.GradesScreen
 import com.glass.timetable.ui.imports.JiaowuImportScreen
 import com.glass.timetable.ui.stats.StatsScreen
@@ -57,7 +60,6 @@ import com.glass.timetable.ui.settings.AcademicSettingsScreen
 import com.glass.timetable.ui.settings.SettingsScreenHost
 import com.glass.timetable.ui.settings.StyleSettingsScreen
 import com.glass.timetable.ui.timetable.TimetableScreen
-import com.glass.timetable.ui.today.TodayScreen
 import com.glass.timetable.viewmodel.TimetableViewModel
 import kotlinx.collections.immutable.persistentListOf
 import ui.feice.mochi.basic.MochiTabItem
@@ -98,7 +100,7 @@ private val NavEasing = androidx.compose.animation.core.FastOutSlowInEasing
  * 组合/排版/绘制完成（awaitFrameSettle），那段时间是页面首次组合的真实成本，
  * 和这里的时长无关。想让它开口更利落，只能在打开前少画几层（见 PageBackdrop 的单页 veil）。
  */
-private const val NavModalOpenMs = 380
+private const val NavModalOpenMs = 360
 private const val NavModalCloseMs = 240
 
 /**
@@ -123,15 +125,25 @@ private const val NavModalCloseMs = 240
  * - 先空等两帧再开跑：Mochi 要等新页组合/排版完才开始整页缩放（见 awaitFrameSettle），
  *   内容的这段如果起跑太早，会在整页还没动时就落到位，两段就叠不出纵深了。
  */
-private const val ModalContentInMs = 340
-private val ModalContentRise = 16.dp
+/**
+ * 内容比容器晚两帧起跑（见 ModalPageEntrance 里的 withFrameNanos），
+ * 所以时长要相应扣掉这两帧，两条动画才会**同时落位**。
+ * 之前容器 380ms、内容 340ms，收尾那 40ms 里容器还在缩、内容已经停了 ——
+ * 看着就是「快到位时忽然顿一下」，这是设置页转场最不 iOS 的地方。
+ */
+private const val ModalStartFrames = 2
+private const val FrameMs = 17L
+private const val ModalContentInMs = (NavModalOpenMs - ModalStartFrames * FrameMs).toInt()
+
+/** 内容自身的上浮量：容器在缩放，内容再抬一点点，落位时才有「压实」的手感 */
+private val ModalContentRise = 14.dp
 
 @Composable
 private fun ModalPageEntrance(
     route: String,
     content: @Composable () -> Unit,
 ) {
-    // 主页（课表/今日/任务/统计的容器）不走模态，直接从 1 开始
+    // 主页（课表/日历/任务/统计的容器）不走模态，直接从 1 开始
     val enter = remember { Animatable(if (route == "home") 1f else 0f) }
     LaunchedEffect(Unit) {
         if (route == "home") return@LaunchedEffect
@@ -178,22 +190,29 @@ fun GlassTimetableApp() {
     val vm: TimetableViewModel = viewModel()
     val context = LocalContext.current
     // 启动时静默查一次更新（12 小时冷却），有新版本就弹一个**可关闭**的提示。
-    // 不强制、不拦路：点「稍后」当次不再提，点「跳过此版本」以后都不再为它提示。
+    // 提醒过一次就不再纠缠：用户关掉之后同一个版本不会再弹，等下一个版本才有下一次。
     var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
     LaunchedEffect(Unit) {
         val settings = vm.settings
         val now = System.currentTimeMillis()
         if (now - settings.lastUpdateCheckAt() < 12L * 60 * 60 * 1000) return@LaunchedEffect
-        val info = runCatching { UpdateChecker.check() }.getOrNull()
-        settings.markUpdateChecked(now)
-        if (info != null && info.version != settings.skippedUpdateVersion()) pendingUpdate = info
+        when (val r = runCatching { UpdateChecker.check() }.getOrNull()) {
+            is UpdateCheck.Found -> {
+                // 只有真的问到结果才记冷却；网络失败不占这 12 小时，下次启动再试
+                settings.markUpdateChecked(now)
+                if (r.info.version != settings.skippedUpdateVersion()) pendingUpdate = r.info
+            }
+            UpdateCheck.UpToDate -> settings.markUpdateChecked(now)
+            else -> Unit
+        }
     }
     pendingUpdate?.let { info ->
-        UpdatePrompt(
+        UpdateDialog(
             info = info,
             currentVersion = BuildConfig.VERSION_NAME,
-            onLater = { pendingUpdate = null },
-            onSkip = {
+            dismissLabel = "以后再说",
+            onDismiss = {
+                // 「以后再说」= 这个版本别再自动提了，不然每次启动都弹一次就成了催更
                 vm.settings.skipUpdate(info.version)
                 pendingUpdate = null
             },
@@ -357,14 +376,16 @@ fun GlassTimetableApp() {
 private fun HomeTabs(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenGrades: () -> Unit) {
     val tabs = remember {
         persistentListOf(
+            // 课表用网格、日历用带日期的日历：原来课表是 calendar、日历是 today，
+            // 两个都是「一个方框里几道线」，并排放在 dock 上几乎分不出来。
             MochiTabItem(
                 label = "课表",
-                selectedIcon = { tint -> MochiIonicon("calendar", tint = tint, style = MochiIconStyle.Filled) },
-            ) { tint -> MochiIonicon("calendar", tint = tint) },
+                selectedIcon = { tint -> MochiIonicon("grid", tint = tint, style = MochiIconStyle.Filled) },
+            ) { tint -> MochiIonicon("grid", tint = tint) },
             MochiTabItem(
-                label = "今日",
-                selectedIcon = { tint -> MochiIonicon("today", tint = tint, style = MochiIconStyle.Filled) },
-            ) { tint -> MochiIonicon("today", tint = tint) },
+                label = "日历",
+                selectedIcon = { tint -> MochiIonicon("calendar-number", tint = tint, style = MochiIconStyle.Filled) },
+            ) { tint -> MochiIonicon("calendar-number", tint = tint) },
             MochiTabItem(
                 label = "任务",
                 selectedIcon = { tint -> MochiIonicon("list", tint = tint, style = MochiIconStyle.Filled) },
@@ -412,7 +433,7 @@ private fun HomeTabs(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenG
                 ) { index ->
                     when (index) {
                         0 -> TimetableScreen(vm, onOpenSettings)
-                        1 -> TodayScreen(vm, onOpenSettings)
+                        1 -> CalendarScreen(vm, onOpenSettings)
                         2 -> TasksScreen(vm, onOpenSettings)
                         else -> StatsScreen(vm, onOpenSettings, onOpenGrades)
                     }
@@ -480,42 +501,5 @@ private fun PageBackdrop(
             )
         }
         content()
-    }
-}
-
-/**
- * 版本更新提示：**可关闭、可跳过**，不拦任何操作。
- * 只是把「有新版本」这件事主动说一次，装不装由你决定。
- */
-@Composable
-private fun UpdatePrompt(
-    info: UpdateInfo,
-    currentVersion: String,
-    onLater: () -> Unit,
-    onSkip: () -> Unit,
-    onDownload: () -> Unit,
-) {
-    val actions = persistentListOf(
-        MochiDialogAction("跳过此版本", MochiDialogActionRole.Cancel) { onSkip() },
-        MochiDialogAction("稍后", MochiDialogActionRole.Cancel) { onLater() },
-        MochiDialogAction("下载", MochiDialogActionRole.Primary) { onDownload() },
-    )
-    MochiDialog(true, { onLater() }, "发现新版本 ${info.version}", actions) {
-        Text("当前 $currentVersion → 最新 ${info.version}")
-        Text(
-            "不强制更新，现在可以继续用旧版。",
-            Modifier.padding(top = 8.dp),
-            color = MochiTheme.colorScheme.onSurfaceVariant,
-        )
-        info.notes.lineSequence()
-            .filter { it.isNotBlank() && !it.startsWith("#") }
-            .take(3)
-            .forEach { line ->
-                Text(
-                    line.trim().take(60),
-                    Modifier.padding(top = 4.dp),
-                    color = MochiTheme.colorScheme.onSurfaceVariant,
-                )
-            }
     }
 }

@@ -54,8 +54,10 @@ import com.glass.timetable.data.CourseImportResult
 import com.glass.timetable.data.CsvParser
 import com.glass.timetable.data.ShiguangFile
 import com.glass.timetable.data.ShiguangJson
+import com.glass.timetable.data.UpdateCheck
 import com.glass.timetable.data.UpdateChecker
 import com.glass.timetable.data.UpdateInfo
+import com.glass.timetable.ui.components.UpdateDialog
 import com.glass.timetable.ui.theme.ThemePalette
 import com.glass.timetable.viewmodel.TimetableViewModel
 import kotlinx.collections.immutable.persistentListOf
@@ -106,6 +108,8 @@ private fun SettingsScreen(
     val homeworkReminderLead by vm.settings.homeworkReminderLead.collectAsState()
     val examRemindersEnabled by vm.settings.examRemindersEnabled.collectAsState()
     val examReminderLead by vm.settings.examReminderLead.collectAsState()
+    val eventRemindersEnabled by vm.settings.eventRemindersEnabled.collectAsState()
+    val eventReminderLead by vm.settings.eventReminderLead.collectAsState()
     val reminderNext by vm.reminderNext.collectAsState()
     val activeSemester by vm.activeSemester.collectAsState()
 
@@ -276,7 +280,7 @@ private fun SettingsScreen(
             val reschedule = { vm.triggerReminderReschedule() }
             MochiListSection(
                 header = "提醒",
-                footer = "三类提醒互相独立。上课按分钟算（临出门），作业和考试按小时算（留出真正能动手的时间）。",
+                footer = "四类提醒互相独立：上课按分钟算（临出门），作业/考试/日程按小时算（留出真正能动手的时间）。单条日程还能在日历页里关掉自己的提醒。",
             ) {
                 GlassListCard {
                     ReminderGroup(
@@ -333,12 +337,29 @@ private fun SettingsScreen(
                             },
                         )
                     }
+                    ReminderGroup(
+                        title = "日程提醒",
+                        subtitle = "日历页新建的日程，按各自设定的提前量提醒",
+                        enabled = eventRemindersEnabled,
+                        onToggle = {
+                            vm.settings.setEventRemindersEnabled(it)
+                            reschedule()
+                        },
+                    ) {
+                        ReminderLeadChoice(
+                            selected = eventReminderLead,
+                            onSelect = {
+                                vm.settings.setEventReminderLead(it)
+                                reschedule()
+                            },
+                        )
+                    }
                     // 开了开关却完全看不到任何反馈，是「提醒没有效果」最常见的那种困惑：
                     // 排上了没有？下一次什么时候响？这里直接摊开说。
                     MochiListRow(
                         "下一条提醒",
                         subtitle = reminderNext?.let { "${reminderTimeText(it.triggerAt)} · ${it.title}" }
-                            ?: "没有可提醒的内容（三类都关了、或学期已结束）",
+                            ?: "没有可提醒的内容（四类都关了、或学期已结束）",
                     )
                     MochiListButton("发送一条测试提醒", onClick = {
                         if (!notifEnabled) {
@@ -427,29 +448,31 @@ private fun SettingsScreen(
                     MochiListRow(
                         "检查更新",
                         value = if (checkingUpdate) "检查中…" else null,
-                        subtitle = "手动查一次 GitHub，不后台联网",
+                        subtitle = "多源并发查询，不后台联网、不轮询",
                         chevron = true,
                         onClick = {
                             if (!checkingUpdate) {
                                 checkingUpdate = true
                                 scope.launch {
-                                    runCatching { UpdateChecker.check() }
-                                        .onSuccess { info ->
-                                            if (info == null) {
-                                                toast(context, "已是最新版 ${BuildConfig.VERSION_NAME}")
-                                            } else {
-                                                updateInfo = info
-                                            }
-                                        }
-                                        .onFailure {
-                                            toast(context, "检查失败，可能是网络问题")
-                                        }
+                                    when (val r = runCatching { UpdateChecker.check() }.getOrNull()) {
+                                        is UpdateCheck.Found -> updateInfo = r.info
+                                        UpdateCheck.UpToDate ->
+                                            toast(context, "已是最新版 ${BuildConfig.VERSION_NAME}")
+                                        is UpdateCheck.Failed -> toast(context, "检查失败：${r.reason}")
+                                        null -> toast(context, "检查失败，请检查网络")
+                                    }
                                     checkingUpdate = false
                                 }
                             }
                         },
                     )
                     MochiListRow("UI 组件", value = "Mochi Compose (iOS 26 风格)", subtitle = "液态玻璃 · 弹簧动效 · G2 圆角")
+                    // 日历页的农历、节气、传统节日全靠它算，既是功能说明也是致谢
+                    MochiListRow(
+                        "历法",
+                        value = "6tail Lunar (MIT)",
+                        subtitle = "农历 / 节气 / 传统节日按天文历法实时推算，不联网、不内置年表",
+                    )
                     MochiListRow("数据存储", value = "Room (本地 SQLite)")
                     MochiListRow(
                         "开源说明",
@@ -588,32 +611,18 @@ private fun SettingsScreen(
     }
 
     updateInfo?.let { info ->
-        val actions = persistentListOf(
-            MochiDialogAction("稍后", MochiDialogActionRole.Cancel) { updateInfo = null },
-            MochiDialogAction("下载", MochiDialogActionRole.Primary) {
+        UpdateDialog(
+            info = info,
+            currentVersion = BuildConfig.VERSION_NAME,
+            // 手动检查是用户自己要看的，关掉就是关掉，不记「别再提示」
+            dismissLabel = "关闭",
+            onDismiss = { updateInfo = null },
+            onDownload = {
                 updateInfo = null
                 // 有直链就直下 APK，没有就打开 Release 页面
                 openUrl(context, info.apkUrl ?: info.pageUrl)
             },
         )
-        ui.feice.mochi.basic.MochiDialog(true, { updateInfo = null }, "发现新版本 ${info.version}", actions) {
-            Text("当前 ${BuildConfig.VERSION_NAME} → 最新 ${info.version}")
-            Text(
-                "下载后直接覆盖安装，课表数据不受影响。",
-                Modifier.padding(top = 8.dp),
-                color = MochiTheme.colorScheme.onSurfaceVariant,
-            )
-            info.notes.lineSequence()
-                .filter { it.isNotBlank() && !it.startsWith("#") }
-                .take(3)
-                .forEach { line ->
-                    Text(
-                        line.trim().take(60),
-                        Modifier.padding(top = 4.dp),
-                        color = MochiTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-        }
     }
 
     if (showLicenses) {
@@ -626,6 +635,7 @@ private fun SettingsScreen(
         )
         ui.feice.mochi.basic.MochiDialog(true, { showLicenses = false }, "开源说明", actions) {
             LicenseLine("本应用", "MIT")
+            LicenseLine("6tail Lunar（农历 / 节气 / 节日）", "MIT")
             LicenseLine("Mochi Compose / Icons", "Apache-2.0")
             LicenseLine("Capsule · Backdrop · Shapes", "Apache-2.0")
             LicenseLine("AndroidX Compose / Room / Glance", "Apache-2.0")
@@ -634,7 +644,7 @@ private fun SettingsScreen(
             LicenseLine("拾光课程表", "Apache-2.0 参照")
             LicenseLine("拾光教务适配脚本", "MIT 运行期拉取")
             Text(
-                "致敬：Mochi Compose（feice11）提供了整套液态玻璃与动效；拾光课程表（ShiGuangSchedule）公开了课程表样式体系与数据格式。没有这些开源项目，就没有这个 App。",
+                "致敬：Mochi Compose（feice11）提供了整套液态玻璃与动效；6tail Lunar（6tail）承担了全部农历、节气与传统节日的推算；拾光课程表（ShiGuangSchedule）公开了课程表样式体系与数据格式。没有这些开源项目，就没有这个 App。",
                 Modifier.padding(top = 10.dp),
                 color = MochiTheme.colorScheme.onSurfaceVariant,
                 style = TextStyle(fontSize = 12.sp),

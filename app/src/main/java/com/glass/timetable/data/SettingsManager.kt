@@ -67,6 +67,17 @@ class SettingsManager(context: Context) {
     private val _examReminderLead = MutableStateFlow(prefs.getInt(KEY_EXAM_LEAD, 60))
     val examReminderLead: StateFlow<Int> = _examReminderLead.asStateFlow()
 
+    // —— 自定义日程提醒 ——
+    //
+    // 和作业/考试分开一路：日程是用户自己加的，可能一天好几条，
+    // 也可能完全不想被提醒（比如「取快递」），所以既有总开关，每条日程上还能单独关。
+    private val _eventRemindersEnabled = MutableStateFlow(prefs.getBoolean(KEY_EVENT_REMINDERS, true))
+    val eventRemindersEnabled: StateFlow<Boolean> = _eventRemindersEnabled.asStateFlow()
+
+    /** 新建日程时的默认提前量（分钟），默认 30。 */
+    private val _eventReminderLead = MutableStateFlow(prefs.getInt(KEY_EVENT_LEAD, 30))
+    val eventReminderLead: StateFlow<Int> = _eventReminderLead.asStateFlow()
+
     /** 纯色背景：关掉光斑，整块底色是主题背景色（区别于动态渐变） */
     private val _bgSolid = MutableStateFlow(prefs.getBoolean(KEY_BG_SOLID, false))
     val bgSolid: StateFlow<Boolean> = _bgSolid.asStateFlow()
@@ -104,6 +115,12 @@ class SettingsManager(context: Context) {
 
     fun setExamReminderLead(min: Int) =
         set(KEY_EXAM_LEAD, min.coerceIn(0, 1440)) { _examReminderLead.value = it }
+
+    fun setEventRemindersEnabled(v: Boolean) =
+        set(KEY_EVENT_REMINDERS, v) { _eventRemindersEnabled.value = it }
+
+    fun setEventReminderLead(min: Int) =
+        set(KEY_EVENT_LEAD, min.coerceIn(0, 1440)) { _eventReminderLead.value = it }
 
     fun setBgSolid(v: Boolean) = set(KEY_BG_SOLID, v) { _bgSolid.value = it }
     fun markSeeded() = set(KEY_SEEDED, true) { _seeded.value = it }
@@ -198,6 +215,8 @@ class SettingsManager(context: Context) {
         private const val KEY_HOMEWORK_LEAD = "homework_reminder_lead"
         private const val KEY_EXAM_REMINDERS = "exam_reminders_enabled"
         private const val KEY_EXAM_LEAD = "exam_reminder_lead"
+        private const val KEY_EVENT_REMINDERS = "event_reminders_enabled"
+        private const val KEY_EVENT_LEAD = "event_reminder_lead"
         private const val KEY_BG_SOLID = "bg_solid"
         private const val KEY_SEEDED = "seeded_v1"
         private const val KEY_UPDATE_CHECK_AT = "update_check_at"

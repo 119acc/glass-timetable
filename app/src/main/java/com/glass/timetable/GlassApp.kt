@@ -36,6 +36,7 @@ class GlassApp : Application() {
             gradeDao = db.gradeDao(),
             cancellationDao = db.courseCancellationDao(),
             rescheduleDao = db.courseRescheduleDao(),
+            eventDao = db.scheduleEventDao(),
         )
         settings = SettingsManager(this)
         reminderScheduler = ReminderScheduler(this, repository)

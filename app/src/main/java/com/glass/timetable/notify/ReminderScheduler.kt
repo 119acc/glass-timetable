@@ -81,7 +81,8 @@ class ReminderScheduler(
             val classOn = settings.classRemindersEnabled.first()
             val homeworkOn = settings.homeworkRemindersEnabled.first()
             val examOn = settings.examRemindersEnabled.first()
-            if (!classOn && !homeworkOn && !examOn) return@withLock
+            val eventOn = settings.eventRemindersEnabled.first()
+            if (!classOn && !homeworkOn && !examOn && !eventOn) return@withLock
             val classLead = settings.classReminderLead.first().coerceAtLeast(0)
             val homeworkLead = settings.homeworkReminderLead.first().coerceAtLeast(0)
             val examLead = settings.examReminderLead.first().coerceAtLeast(0)
@@ -161,6 +162,35 @@ class ReminderScheduler(
                 }
                 scheduleExact(
                     requestCode = EXAM_BASE + exam.id.toInt(),
+                    trigger = trigger,
+                    title = title,
+                    text = detail,
+                    scheduledCodes = scheduledCodes,
+                )
+                earliest = earlier(earliest, ReminderPreview(trigger, title, detail))
+            }
+            if (eventOn) for (event in repo.observeEvents().first()) {
+                if (event.done || !event.remindEnabled || event.date <= 0) continue
+                // 全天日程没有具体钟点：按当天早上 8 点算，再减掉提前量。
+                val startMinute = WeekUtils.parseTime(event.startTime).takeIf { it >= 0 } ?: (8 * 60)
+                val eventAt = Calendar.getInstance().run {
+                    timeInMillis = event.date
+                    set(Calendar.HOUR_OF_DAY, startMinute / 60)
+                    set(Calendar.MINUTE, startMinute % 60)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                    timeInMillis
+                }
+                val trigger = eventAt - event.remindLead.coerceAtLeast(0) * 60_000L
+                if (trigger <= now) continue
+                val title = "日程提醒：${event.title}"
+                val detail = buildString {
+                    append(WeekUtils.dateText(eventAt))
+                    if (event.startTime.isNotBlank()) append(" ${event.startTime}")
+                    if (event.note.isNotBlank()) append(" · ${event.note}")
+                }
+                scheduleExact(
+                    requestCode = EVENT_BASE + event.id.toInt(),
                     trigger = trigger,
                     title = title,
                     text = detail,
@@ -249,6 +279,7 @@ class ReminderScheduler(
         private const val COURSE_BASE = 1_000_000
         private const val HOMEWORK_BASE = 2_000_000
         private const val EXAM_BASE = 3_000_000
+        private const val EVENT_BASE = 4_000_000
         private const val TEST_CODE = 9_000_000
         private const val TEST_DELAY_MS = 3_000L
     }

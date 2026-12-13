@@ -20,6 +20,7 @@ import com.glass.timetable.data.entity.Exam
 import com.glass.timetable.data.entity.Grade
 import com.glass.timetable.data.entity.Homework
 import com.glass.timetable.data.entity.Period
+import com.glass.timetable.data.entity.ScheduleEvent
 import com.glass.timetable.data.entity.Semester
 import com.glass.timetable.notify.ReminderPreview
 import androidx.glance.appwidget.updateAll
@@ -88,6 +89,9 @@ class TimetableViewModel : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val exams: StateFlow<List<Exam>> = repo.observeExams()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    /** 自定义日程（日历页手动添加的那些）。 */
+    val events: StateFlow<List<ScheduleEvent>> = repo.observeEvents()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     @OptIn(ExperimentalCoroutinesApi::class)
     val grades: StateFlow<List<Grade>> = activeSemester.flatMapLatest { semester ->
         semester?.let { repo.observeGrades(it.id) } ?: flowOf(emptyList())
@@ -151,6 +155,9 @@ class TimetableViewModel : ViewModel() {
         refreshReminders()
     }
     fun deleteHomework(id: Long) = viewModelScope.launch { repo.deleteHomework(id); refreshReminders() }
+
+    fun upsertEvent(e: ScheduleEvent) = viewModelScope.launch { repo.upsertEvent(e); refreshReminders() }
+    fun deleteEvent(id: Long) = viewModelScope.launch { repo.deleteEvent(id); refreshReminders() }
 
     fun upsertExam(e: Exam) = viewModelScope.launch { repo.upsertExam(e); refreshReminders() }
     fun deleteExam(id: Long) = viewModelScope.launch { repo.deleteExam(id); refreshReminders() }
@@ -231,6 +238,7 @@ class TimetableViewModel : ViewModel() {
             grades = snapshot.grades.map { BackupModelMapper.run { it.toDto() } },
             cancellations = snapshot.cancellations.map { BackupModelMapper.run { it.toDto() } },
             reschedules = snapshot.reschedules.map { BackupModelMapper.run { it.toDto() } },
+            events = snapshot.events.map { BackupModelMapper.run { it.toDto() } },
         )
         BackupModelMapper.encode(model)
     }.onFailure { Log.e("TimetableVM", "exportBackup failed", it) }.getOrDefault("")

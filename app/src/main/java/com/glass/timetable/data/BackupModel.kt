@@ -7,6 +7,7 @@ import com.glass.timetable.data.entity.Exam
 import com.glass.timetable.data.entity.Grade
 import com.glass.timetable.data.entity.Homework
 import com.glass.timetable.data.entity.Period
+import com.glass.timetable.data.entity.ScheduleEvent
 import com.glass.timetable.data.entity.Semester
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -30,6 +31,8 @@ data class BackupModel(
     val cancellations: List<CancellationDto> = emptyList(),
     /** 单周调课记录（可选扩展，旧备份缺省为空）。 */
     val reschedules: List<RescheduleDto> = emptyList(),
+    /** 自定义日程（可选扩展，旧备份缺省为空）。 */
+    val events: List<EventDto> = emptyList(),
 )
 
 @Serializable
@@ -94,6 +97,18 @@ data class ExamDto(
 )
 
 @Serializable
+data class EventDto(
+    val title: String,
+    val date: Long,
+    val startTime: String = "",
+    val endTime: String = "",
+    val note: String = "",
+    val remindLead: Int = 30,
+    val remindEnabled: Boolean = true,
+    val done: Boolean = false,
+)
+
+@Serializable
 data class GradeDto(
     val courseName: String,
     val credits: Float = 0f,
@@ -137,6 +152,12 @@ object BackupModelMapper {
     fun Exam.toDto(courseName: String?) =
         ExamDto(title, courseName, classroom, date, startTime, endTime, note, courseId?.toString())
     fun Grade.toDto() = GradeDto(courseName, credits, score, note, semesterId.toString())
+    fun ScheduleEvent.toDto() =
+        EventDto(title, date, startTime, endTime, note, remindLead, remindEnabled, done)
+    fun EventDto.toEntity() = ScheduleEvent(
+        title = title, date = date, startTime = startTime, endTime = endTime,
+        note = note, remindLead = remindLead, remindEnabled = remindEnabled, done = done,
+    )
     fun CourseCancellation.toDto() =
         CancellationDto(courseId.toString(), week, semesterId.toString())
     fun CourseReschedule.toDto() = RescheduleDto(
