@@ -13,15 +13,18 @@
 - 课程块三行同字号（课名 / 地点 / 教师），地点再长也不省略
 - 12 组颜色池、尺寸、边框三态、对齐、背景图可调，改一项即时生效
 - 今日、作业 / 考试、统计与 GPA
+- 日历页：月历带农历、节气与传统节日，四档拉伸，左右滑动换月
+- 自定义日程与倒计时：未来 60 天的节日、节气、作业、考试、日程
 - 备份恢复、CSV 导入、ICS 导出、课表导图片、兼容拾光 JSON、教务一键导入
-- 上课 / 作业 / 考试三路独立提醒，各自设提前量，可发一条测试提醒；桌面小组件
-- 设置里手动「检查更新」，不后台联网
+- 上课 / 作业 / 考试 / 日程四路独立提醒，各自设提前量，可发一条测试提醒；桌面小组件
+- 设置里手动「检查更新」，多源并发查询，不后台联网、不轮询
 
 ## 开源模块
 
 - [Mochi Compose](https://github.com/feice11/mochi-compose) 0.3.0 · Mochi Icons 0.3.0 — Apache-2.0（图标集为 Ionicons 8.1.0，MIT）
 - [Capsule](https://github.com/Kyant0/Capsule) · [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) · Shapes — Apache-2.0（由 Mochi 拼接）
 - AndroidX Compose / Room / Glance / Lifecycle · kotlinx-serialization — Apache-2.0
+- [6tail Lunar](https://github.com/6tail/lunar-java) 1.7.9 — MIT，农历 / 节气 / 传统节日按天文历法实时推算，日历页的唯一来源
 - [拾光课程表](https://github.com/ShiGuangSchedule/shiguangschedule) — Apache-2.0，仅样式与数据格式参照，本项目为 Kotlin 独立实现
 - [拾光教务适配仓库](https://github.com/ShiGuangSchedule/shiguang_warehouse) — MIT，不打包，运行期按需拉取脚本
 
@@ -29,7 +32,7 @@
 
 ## 技术栈
 
-Kotlin 2.3 · Jetpack Compose（BOM 2025.04）+ [Mochi Compose](https://github.com/feice11/mochi-compose) 0.3.0 · Room 2.8 · Glance 1.2 · kotlinx-serialization
+Kotlin 2.3 · Jetpack Compose（BOM 2025.04）+ [Mochi Compose](https://github.com/feice11/mochi-compose) 0.3.0 · Room 2.8 · Glance 1.2 · kotlinx-serialization · cn.6tail:lunar 1.7.9
 
 minSdk 26 / targetSdk 36
 
@@ -45,12 +48,12 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 打公开版本包（版本号用参数覆盖，见下）：
 
 ```bash
-./gradlew :app:assembleRelease -PversionNameOverride=1.2.0 -PversionCodeOverride=26
+./gradlew :app:assembleRelease -PversionNameOverride=1.3.0 -PversionCodeOverride=27
 ```
 
 ## 版本号
 
-公开版本（tag / Release）和源码默认的开发版本号分开计数，互不干扰：当前公开版 `v1.2.0`，源码默认 `1.10.3 / 26`。
+公开版本（tag / Release）和源码默认的开发版本号分开计数，互不干扰：当前公开版 `v1.3.0`，源码默认 `1.10.3 / 26`。
 
 用户看到的版本号只来自 Release 页；仓库里的 `1.10.x` 是开发过程中的计数，不对外。
 
