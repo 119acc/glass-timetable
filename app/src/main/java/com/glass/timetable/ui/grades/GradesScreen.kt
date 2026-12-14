@@ -1,6 +1,7 @@
 package com.glass.timetable.ui.grades
 
 import com.glass.timetable.ui.components.GlassListCard
+import com.glass.timetable.ui.components.GlassSection
 import com.glass.timetable.ui.components.GlassPanel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.glass.timetable.data.GradeCalculator
+import com.glass.timetable.data.GpaScheme
 import com.glass.timetable.data.entity.Grade
 import com.glass.timetable.viewmodel.TimetableViewModel
 import kotlinx.collections.immutable.persistentListOf
@@ -29,11 +31,11 @@ import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiDialogScrollContent
 import ui.feice.mochi.basic.MochiIconButton
+import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiTextField
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 
@@ -43,10 +45,11 @@ import ui.feice.mochi.theme.MochiTheme
 fun GradesScreen(vm: TimetableViewModel, onBack: () -> Unit) {
     val grades by vm.grades.collectAsState()
     val semester by vm.activeSemester.collectAsState()
+    val scheme by vm.settings.gpaScheme.collectAsState()
     var editing by remember { mutableStateOf<Grade?>(null) }
     var showEditor by remember { mutableStateOf(false) }
 
-    val gpa = GradeCalculator.weightedGpa(grades)
+    val gpa = GradeCalculator.weightedGpa(grades, scheme)
     val average = GradeCalculator.weightedAverage(grades)
     val credits = GradeCalculator.totalCredits(grades)
 
@@ -73,7 +76,7 @@ fun GradesScreen(vm: TimetableViewModel, onBack: () -> Unit) {
         }
 
         item {
-            MochiListSection(header = "成绩记录", footer = "共 ${grades.size} 门 · 点击可编辑") {
+            GlassSection(header = "成绩记录", footer = "共 ${grades.size} 门 · 点击可编辑") {
                 GlassListCard {
                     if (grades.isEmpty()) {
                         Text(
@@ -105,19 +108,26 @@ fun GradesScreen(vm: TimetableViewModel, onBack: () -> Unit) {
             }
         }
 
+        // 换算规则放在表前面：表是「当前规则长什么样」，先能选、再看表，
+        // 而不是像以前那样把一套写死的分档当说明书印在页尾。
         item {
-            MochiListSection(header = "绩点换算（4.0 制）") {
+            MochiSegmentedControl(
+                selectedIndex = scheme.ordinal,
+                onSelect = { vm.settings.setGpaScheme(GpaScheme.entries[it]) },
+                items = GpaScheme.entries.map { it.label }.toImmutableList(),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+
+        item {
+            GlassSection(
+                header = "绩点换算（${scheme.label}）",
+                footer = "改规则会立刻重算上方 GPA，成绩本身不动",
+            ) {
                 GlassListCard {
-                    MochiListRow("90 – 100", value = "4.0")
-                    MochiListRow("85 – 89", value = "3.7")
-                    MochiListRow("82 – 84", value = "3.3")
-                    MochiListRow("78 – 81", value = "3.0")
-                    MochiListRow("75 – 77", value = "2.7")
-                    MochiListRow("72 – 74", value = "2.3")
-                    MochiListRow("68 – 71", value = "2.0")
-                    MochiListRow("64 – 67", value = "1.5")
-                    MochiListRow("60 – 63", value = "1.0")
-                    MochiListRow("60 以下", value = "0")
+                    scheme.table().forEach { (range, point) ->
+                        MochiListRow(range, value = point)
+                    }
                 }
             }
         }
@@ -127,6 +137,7 @@ fun GradesScreen(vm: TimetableViewModel, onBack: () -> Unit) {
         GradeEditorDialog(
             editing = editing,
             semesterId = semester?.id ?: 0L,
+            scheme = scheme,
             onDismiss = { showEditor = false },
             onSave = {
                 vm.upsertGrade(it)
@@ -144,6 +155,7 @@ fun GradesScreen(vm: TimetableViewModel, onBack: () -> Unit) {
 private fun GradeEditorDialog(
     editing: Grade?,
     semesterId: Long,
+    scheme: GpaScheme,
     onDismiss: () -> Unit,
     onSave: (Grade) -> Unit,
     onDelete: (Long) -> Unit,
@@ -178,6 +190,7 @@ private fun GradeEditorDialog(
         visible = true,
         onDismissRequest = onDismiss,
         title = if (editing == null) "添加成绩" else "编辑成绩",
+        dismissOnOutsideTap = true,
         actions = actions,
     ) {
         MochiDialogScrollContent(Modifier.heightIn(max = 460.dp)) {
@@ -195,7 +208,7 @@ private fun GradeEditorDialog(
 
             if (score != null && score in 0f..100f) {
                 Text(
-                    "对应绩点 ${"%.1f".format(GradeCalculator.gradePoint(score))}",
+                    "对应绩点 ${"%.1f".format(GradeCalculator.gradePoint(score, scheme))}（${scheme.label}）",
                     Modifier.padding(top = 10.dp),
                     color = MochiTheme.colorScheme.primary,
                 )

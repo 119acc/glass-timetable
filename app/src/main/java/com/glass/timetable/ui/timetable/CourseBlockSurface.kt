@@ -2,6 +2,7 @@ package com.glass.timetable.ui.timetable
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -56,6 +58,8 @@ import androidx.compose.ui.unit.sp
 import com.glass.timetable.data.CourseColors
 import com.glass.timetable.data.GridStyle
 import com.glass.timetable.data.entity.Course
+import com.glass.timetable.ui.theme.LocalClearTuning
+import com.glass.timetable.ui.theme.glassStyleFor
 import com.glass.timetable.ui.theme.LocalGlassStrength
 import com.glass.timetable.ui.theme.LocalWallpaperBackdrop
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
@@ -95,8 +99,24 @@ fun CourseBlockSurface(
     val subColor = style.courseTextColor?.let { Color(it).copy(alpha = 0.72f) } ?: colors.onSurfaceVariant
     val glassStrength = LocalGlassStrength.current
 
-    val borderModifier = when {
-        lifted -> Modifier.border(2.dp, colors.primary, shape)
+    // 拾起 / 放下做成一次「软」的状态切换：边框、内边距一起走。以前是三处瞬变叠在一起
+    // （2dp 主色框啪地出现、内边距 4→15dp、玻璃 Regular→Thick），长按抬起那一下像被切了一刀。
+    // 玻璃厚度没法插值 —— Regular / Thick 是两套配方（模糊半径、图集布局全不同），
+    // 只能在到位时换；边框和内边距的过渡正好把这一跳盖住。
+    //
+    // ζ=0.78 / MediumLow：阻尼比按压缩放（ζ=0.32）大得多 —— 拾起是一个「状态」，
+    // 弹过头会显得块在抖；按下才是该弹的那一下。
+    val liftT by animateFloatAsState(
+        targetValue = if (lifted) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        label = "lift",
+    )
+
+    // style 边框（样式页配的那圈）和「拾起」边框是两层，不互相替换：
+    // 拾起边框从 0 长起来、放下缩回去，底下的 style 边框一直都在 ——
+    // 写成 `when (lifted -> …)` 的话，放下的瞬间 style 边框会先消失一下再回来。
+    // 宽度和透明度一起从 0 长起来，所以不需要给宽度设最小值兜底（0.04dp 的框本来就看不见）。
+    val styleBorder = when {
         style.border == 1 -> Modifier.border(1.dp, tint.copy(alpha = (0.55f * a).coerceAtMost(1f)), shape)
         style.border == 2 -> Modifier.drawBehind {
             val stroke = 1.dp.toPx()
@@ -108,6 +128,13 @@ fun CourseBlockSurface(
         }
         else -> Modifier
     }
+    val borderModifier = styleBorder.then(
+        if (liftT > 0.005f) {
+            Modifier.border(2.dp * liftT, colors.primary.copy(alpha = liftT), shape)
+        } else {
+            Modifier
+        },
+    )
 
     // 内侧上缘的折射亮线：iOS 26 玻璃最容易被认出来的特征。
     // 没有它，玻璃在平滑背景上就是一块"有色半透明塑料"。
@@ -115,10 +142,6 @@ fun CourseBlockSurface(
     // 两条叠起来才像一块有体积的玻璃；只画上缘的话，块看着还是"纸片"。
     //
     // **只在玻璃开着时画**。这条边光就是「液态玻璃」的视觉签名：
-    // 之前无论开关都画，于是关掉液态玻璃之后课程块看上去还是一块玻璃
-    // （用户反馈「关了玻璃课程块还是玻璃效果」）—— 块上剩下的唯一玻璃特征就是它。
-    // 关掉之后是干净的实色块：色膜 + 顶部色条，没有任何高光。
-    // 只在玻璃开着时画。这条边光就是「液态玻璃」的视觉签名：
     // 之前无论开关都画，于是关掉液态玻璃之后课程块看上去还是一块玻璃
     // （用户反馈「关了玻璃课程块还是玻璃效果」）—— 块上剩下的唯一玻璃特征就是它。
     // 关掉之后是干净的实色块：色膜 + 顶部色条，没有任何高光。
@@ -218,11 +241,14 @@ fun CourseBlockSurface(
         }
     }
 
-    val material = remember(lifted) {
+    val tuning = LocalClearTuning.current
+    val material = remember(lifted, glassStrength, tuning) {
         MochiGlass(
-            // 只有被拿起来的块用厚玻璃（块大、瞬时、看得清），常态用 Regular：
-            // 一屏十几块全是 Thick 时每块都要多跑一层全分辨率收尾，滑动明显掉帧。
-            style = if (lifted) MochiGlassStyle.Thick else MochiGlassStyle.Regular,
+            // 磨砂档：常态 Regular（8pt），拿起来时换成厚玻璃（16pt）加强层次。
+            // 十几块常态全 Thick 会多跑一层全分辨率收尾、滑动掉帧，所以只在「拿起」这种
+            // 单块场景才加厚。清晰档一律 Clear，拿起来也不加厚——忽然糊一下会很突兀。
+            style = if (lifted && glassStrength >= 2) MochiGlassStyle.Thick else glassStyleFor(glassStrength),
+            clearTuning = tuning,
             // 不染色：留着 tint 会重新引入按背景亮度插值的 vibrantColorMatrix，
             // 浅色壁纸下又被冲淡，等于回到老问题。颜色统一交给下面的色膜。
             tint = null,
@@ -282,7 +308,7 @@ fun CourseBlockSurface(
         Box(Modifier.matchParentSize().clip(shape).background(film)) {
             // 色膜压在玻璃**之上**：玻璃本身不染色（tint = null），只负责模糊和折射，
             // 课程颜色全部由这一层表达。
-            BlockContent(course, style, tint, a, s, textColor, subColor, span, adjusted, startTime, lifted)
+            BlockContent(course, style, tint, a, s, textColor, subColor, span, adjusted, startTime, liftT)
         }
         // 上缘折射亮线最后一个画：压在色膜上面才看得见（这就是玻璃的视觉签名）。
         if (glassStrength > 0) {
@@ -318,7 +344,8 @@ private fun BoxScope.BlockContent(
     span: Int,
     adjusted: Boolean,
     startTime: String?,
-    lifted: Boolean,
+    /** 拾起进度 0..1（不是布尔：内边距要跟着一起过渡，见 [CourseBlockSurface] 里的 liftT） */
+    liftT: Float,
 ) {
     val measurer = LocalCourseTextMeasurer.current ?: rememberTextMeasurer()
     // 顶部 3dp 实色条：无边框时靠它辨认课程色，玻璃底上也不会被折射吃掉。
@@ -333,8 +360,9 @@ private fun BoxScope.BlockContent(
     Column(
         Modifier
             .fillMaxSize()
-            // 抬起时上下各让出握把的高度，否则单节块的首行文字会被握把压掉
-            .padding(horizontal = style.innerPad.dp, vertical = if (lifted) 15.dp else 4.dp),
+            // 抬起时上下各让出握把的高度，否则单节块的首行文字会被握把压掉。
+            // 4 → 15dp 走 liftT 插值：瞬变的话块里的文字会「跳」一下（单节块 58dp 里跳 11dp 很明显）。
+            .padding(horizontal = style.innerPad.dp, vertical = (4f + 11f * liftT).dp),
         horizontalAlignment = if (style.hCenter) Alignment.CenterHorizontally else Alignment.Start,
         verticalArrangement = if (style.vCenter) Arrangement.Center else Arrangement.Top,
     ) {

@@ -160,8 +160,49 @@ class TimetableRepository(
         if (g.id == 0L) gradeDao.insert(g) else { gradeDao.update(g); g.id }
     suspend fun deleteGrade(id: Long) = gradeDao.deleteById(id)
 
+    /**
+     * 整库快照 → 备份 JSON。
+     *
+     * 放在 repository 而不是 ViewModel：自动备份（[AutoBackup]，跑在 Application 的
+     * IO 作用域里，没有 ViewModel）和设置页的手动导出用的是同一份序列化逻辑，
+     * 两份实现迟早会漂移（比如以后加了新表只改一处）。
+     */
+    suspend fun exportBackupJson(): String {
+        val snapshot = snapshot()
+        val active = snapshot.semesters.firstOrNull { it.isActive }
+            ?: snapshot.semesters.firstOrNull() ?: return ""
+        val courseNameById = snapshot.courses.associate { it.id to it.name }
+        val model = BackupModel(
+            semester = BackupModelMapper.run { active.toDto() },
+            semesters = snapshot.semesters.map { BackupModelMapper.run { it.toDto() } },
+            periods = snapshot.periods.map { BackupModelMapper.run { it.toDto() } },
+            courses = snapshot.courses.map { BackupModelMapper.run { it.toDto() } },
+            homework = snapshot.homework.map { BackupModelMapper.run { it.toDto(courseNameById[it.courseId]) } },
+            exams = snapshot.exams.map { BackupModelMapper.run { it.toDto(courseNameById[it.courseId]) } },
+            grades = snapshot.grades.map { BackupModelMapper.run { it.toDto() } },
+            cancellations = snapshot.cancellations.map { BackupModelMapper.run { it.toDto() } },
+            reschedules = snapshot.reschedules.map { BackupModelMapper.run { it.toDto() } },
+            events = snapshot.events.map { BackupModelMapper.run { it.toDto() } },
+        )
+        return BackupModelMapper.encode(model)
+    }
+
     suspend fun cancelCourseWeek(semesterId: Long, courseId: Long, week: Int) =
         cancellationDao.insert(CourseCancellation(semesterId = semesterId, courseId = courseId, week = week))
+
+    /**
+     * 一次停一串周（停课周段）。
+     *
+     * 一条一条 insert 看起来也能用，但每 insert 一次 Room 就发一次 invalidation、
+     * 界面上的 `observeCancellations` 就重发一次列表，连停 8 周会闪 8 遍；
+     * `insertAll` 是同一个事务，只发一次。
+     */
+    suspend fun cancelCourseWeeks(semesterId: Long, courseId: Long, weeks: Collection<Int>) {
+        if (weeks.isEmpty()) return
+        cancellationDao.insertAll(
+            weeks.map { CourseCancellation(semesterId = semesterId, courseId = courseId, week = it) },
+        )
+    }
 
     suspend fun restoreCourseWeek(courseId: Long, week: Int) =
         cancellationDao.deleteByCourseAndWeek(courseId, week)

@@ -1,6 +1,7 @@
 package com.glass.timetable.ui.imports
 
 import com.glass.timetable.ui.components.GlassListCard
+import com.glass.timetable.ui.components.GlassSection
 import android.annotation.SuppressLint
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -51,7 +52,6 @@ import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
@@ -192,7 +192,7 @@ private fun JiaowuPicker(
                 Text("没有匹配的学校", Modifier.padding(16.dp), color = MochiTheme.colorScheme.onSurfaceVariant)
             }
             else -> item {
-                MochiListSection(
+                GlassSection(
                     header = "选择学校",
                     footer = "首次使用请先在打开的教务网页中登录；通用教务需要手动填写网址",
                 ) {

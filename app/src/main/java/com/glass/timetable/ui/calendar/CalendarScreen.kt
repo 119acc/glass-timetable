@@ -45,6 +45,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,7 +64,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -79,13 +79,14 @@ import com.glass.timetable.data.entity.Homework
 import com.glass.timetable.data.entity.ScheduleEvent
 import com.glass.timetable.ui.components.GlassListCard
 import com.glass.timetable.ui.components.rememberDatePicker
+import com.glass.timetable.ui.components.rememberToday
 import com.glass.timetable.viewmodel.TimetableViewModel
 import com.nlf.calendar.Lunar
 import com.nlf.calendar.Solar
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -100,6 +101,7 @@ import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.navigation.LocalMochiBottomBarInset
 import ui.feice.mochi.theme.MochiTheme
+import ui.feice.mochi.utils.rememberMochiHaptics
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -136,7 +138,9 @@ private val AgendaRowHeight = 62.dp
 private val AgendaRowPitch = AgendaRowHeight
 /** 「还有 N 项」那一行的高度。 */
 private val AgendaHintHeight = 26.dp
-/** 列表面板顶边与上方农历卡之间的空隙（面板内部还有 6dp 顶部内边距，实际视觉约 20dp）。 */
+/** 面板顶部分段控件占掉的高度：控件本身 40dp + 下面 8dp 间距。 */
+private val AgendaTabBarHeight = 48.dp
+/** 列表面板顶边与上方摘要条之间的空隙（面板内部还有 6dp 顶部内边距，实际视觉约 20dp）。 */
 private val PanelTopGap = 14.dp
 
 /** 拖动松手时的四个停靠档位：列表铺满 / 一周 / 整月 / 拉伸。 */
@@ -206,26 +210,20 @@ fun CalendarScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
 
     // 「今天」要能自己跨天：页面被 TabPages 一直留在组合里，如果只 remember 一次，
     // 挂过午夜后「今天」高亮还停在昨天、倒计时和「未来 60 天」也整体偏一天。
-    // 回前台先校一次，页面一直开着则每 30 秒对一次（跨过午夜最多 30 秒就纠正）。
-    val todayState = remember { mutableStateOf(LocalDate.now()) }
-    val today by todayState
-    LifecycleResumeEffect(Unit) {
-        todayState.value = LocalDate.now()
-        onPauseOrDispose { }
-    }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(30_000L)
-            val now = LocalDate.now()
-            if (now != todayState.value) todayState.value = now
-        }
-    }
+    // 现在统一走 rememberToday（睡到零点 + 回前台校准），页内不再自己开 30 秒轮询。
+    val today = rememberToday()
     val thisMonth = remember { YearMonth.from(today) }
     var selectedEpochDay by rememberSaveable { mutableLongStateOf(today.toEpochDay()) }
     val selectedDate = LocalDate.ofEpochDay(selectedEpochDay)
 
     val pagerState = rememberPagerState(initialPage = MONTHS_BACK) {
         MONTHS_BACK + MONTHS_FORWARD + 1
+    }
+    // 翻月落位时给一下 tick。用 settledPage：手指一路连翻过去只在真正停住的那一页震一次，
+    // 不会像 currentPage 那样每越过一个月就震一下。
+    val haptics = rememberMochiHaptics()
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.drop(1).collect { haptics.tick() }
     }
 
     fun monthOf(page: Int): YearMonth = thisMonth.plusMonths((page - MONTHS_BACK).toLong())
@@ -291,16 +289,30 @@ fun CalendarScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
         events.filter { it.date > 0 }.groupBy { it.date.toLocalDate() }
     }
 
-    var agendaTab by rememberSaveable { mutableIntStateOf(0) }
     val festivals = remember(today) { buildFestivals(today) }
     val scheduleItems = remember(homework, exams, events, today) {
         buildSchedule(today, homework, exams, events)
     }
+    // 面板恢复成「日程 / 节日 · 节气」两个页签（原来那一版布局），
+    // 但两段列表的起点跟着选中的那一天走：点哪天，两个页签都从那天开始往后列。
+    // 这就是「选中日实时变化」——它不该只是格子上一个高亮、也不该只在某一小段里生效。
+    val scheduleFromDay = remember(scheduleItems, selectedEpochDay) {
+        scheduleItems.filter { it.date >= selectedDate }
+    }
+    val festivalsFromDay = remember(festivals, selectedEpochDay) {
+        festivals.filter { it.date >= selectedDate }
+    }
+    // 0 日程 / 1 节日 · 节气
+    var agendaTab by rememberSaveable { mutableIntStateOf(0) }
 
     var editorVisible by remember { mutableStateOf(false) }
     var editingEvent by remember { mutableStateOf<ScheduleEvent?>(null) }
-    // 点某一天 → 当天详情（作业/考试/日程），从这里还能再加一条日程
-    var detailDate by remember { mutableStateOf<LocalDate?>(null) }
+
+    // 选中日那天的三类内容：摘要条右侧的「N 项 / 无安排」用
+    val dayHomework = remember(selectedEpochDay, homeworkByDay) { homeworkByDay[selectedDate].orEmpty() }
+    val dayExams = remember(selectedEpochDay, examByDay) { examByDay[selectedDate].orEmpty() }
+    val dayEvents = remember(selectedEpochDay, eventByDay) { eventByDay[selectedDate].orEmpty() }
+    val dayCount = dayHomework.size + dayExams.size + dayEvents.size
 
     fun jumpTo(date: LocalDate) {
         selectedEpochDay = date.toEpochDay()
@@ -339,7 +351,8 @@ fun CalendarScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
         }
     }
 
-    // 在 -2 档切到内容更少的页签（比如从「节日」切到「日程」）后，那一档已经不成立，弹回 -1
+    // 内容多少（当前页签）决定「盖满」这一档还要不要给；换页签也要重新判一次，
+    // 否则从「节日」切到更短的「日程」会停在一个空荡荡的盖满档里。
     LaunchedEffect(canCover.value, agendaTab) {
         if (!canCover.value && pos < -1f) settleTo(-1f, 0f)
     }
@@ -348,10 +361,7 @@ fun CalendarScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
         // 下游（35 个格子 / 整个倒计时列表）的参数判定就成了「变了」——
         // 即使编译器把 MonthGrid 判成 skippable，也会被这几个 lambda 拖成每帧重组。
         val onSelectDay: (LocalDate) -> Unit = remember {
-            { d ->
-                selectedEpochDay = d.toEpochDay()
-                detailDate = d
-            }
+            { d -> selectedEpochDay = d.toEpochDay() }
         }
         val onAgendaTab: (Int) -> Unit = remember { { agendaTab = it } }
         // events 是随数据变化的普通值，直接捕获会过期，用 rememberUpdatedState 拿稳定的引用
@@ -441,14 +451,20 @@ fun CalendarScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
         val panelHeight = panelFloor + (pageHeight - panelFloor) * expand
 
         // —— 还要不要给「盖满」那一档？——
-        // 先算日历收成一行时面板能放几行；列表比这还多，才说明收起来也看不全，
-        // 继续上推把日历盖满才有意义。
-        val listRoom = (panelFloor - 6.dp - (bottomInset + 6.dp) - 40.dp - 8.dp)
+        // 直接问面板：按「日历收成一行」时剩下的高度排一遍，有排不下的内容才需要继续上推。
+        // 上一版是拿「页签里总共几条」跟「能放几行」比，两个页签各算各的；现在两段合成一列，
+        // 高度也各家不同（小标题 / 日程行 / 倒计时行），只能按真实排版算。
+        // 面板顶部是分段控件（40dp）+ 8dp 间距，列表只剩这些高度可用
+        val listRoom = (panelFloor - 6.dp - (bottomInset + 6.dp) - AgendaTabBarHeight)
             .coerceAtLeast(0.dp)
-        val visibleRows = (listRoom / AgendaRowPitch).toInt()
-        val totalItems = if (agendaTab == 0) festivals.size else scheduleItems.size
+        // 盖满档那一屏能放多少行，就是列表的上限：不为了「看全」无限堆内容，
+        // 更远的事情靠点日期/翻月去看。
+        val rowsWhenCovered = (((maxHeight - (statusTop + 8.dp) - (bottomInset + 6.dp) -
+            AgendaTabBarHeight - AgendaHintHeight) / AgendaRowPitch).toInt()).coerceAtLeast(1)
+        val tabItems = if (agendaTab == 0) scheduleFromDay else festivalsFromDay
+        val roomFit = fitList(listRoom, minOf(tabItems.size, rowsWhenCovered))
         SideEffect {
-            if (topHeightPx > 0) canCover.value = totalItems > visibleRows
+            if (topHeightPx > 0) canCover.value = roomFit.hidden > 0
         }
 
         Column(
@@ -595,22 +611,64 @@ fun CalendarScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
             )
         }
 
-        // —— 选中日：农历 + 干支（一张卡，和设置页同一套分组卡）——
+        // —— 选中日摘要条 ——
+        // 上一版这里是一整张卡只写「冬月初六 + 干支」：农历日在网格里每格都有，干支一年也看不了两次，
+        // 而「这天到底有几项安排」——那才是点进来想知道的事——反而不在卡上。
+        // 现在压成一条：左边日期 + 星期 + 农历/节气，右边「N 项」。
+        // 新建入口全页只留标题栏那一颗「+」—— 一处能加就够了，三处反而让人先想想点哪个。
         val detail = remember(selectedEpochDay) { lunarDetail(selectedDate) }
+        val selectedFestival = remember(selectedEpochDay) {
+            lunarLabel(selectedDate).takeIf { it.special }?.text
+        }
         GlassListCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (selectedDate == today) "今天" else "${selectedDate.monthValue}月${selectedDate.dayOfMonth}日",
+                            color = colors.onSurface,
+                            style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            WeekUtils.dayName(selectedDate.dayOfWeek.value),
+                            color = colors.onSurfaceVariant,
+                            style = TextStyle(fontSize = 12.sp),
+                        )
+                        if (selectedFestival != null) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                selectedFestival,
+                                color = colors.primary,
+                                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    val lunarLine = listOf(
+                        detail.title,
+                        detail.subtitle.substringBefore(' ').replace("马年", "年"),
+                    )
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · ")
+                    Text(
+                        lunarLine.ifBlank { " " },
+                        color = colors.onSurfaceVariant,
+                        style = TextStyle(fontSize = 11.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Text(
-                    detail.title,
-                    color = colors.primary,
-                    style = TextStyle(fontSize = 23.sp, fontWeight = FontWeight.Bold),
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    detail.subtitle,
-                    color = colors.onSurfaceVariant,
-                    style = TextStyle(fontSize = 12.sp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    if (dayCount > 0) "$dayCount 项" else "无安排",
+                    Modifier.padding(start = 6.dp),
+                    color = if (dayCount > 0) colors.primary else colors.onSurfaceVariant,
+                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium),
                 )
             }
         }
@@ -652,13 +710,18 @@ fun CalendarScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                 AgendaPanel(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = 6.dp + statusTop * expand, bottom = bottomInset + 6.dp),
+                        // 盖满时这里是整屏的顶边，除了让开状态栏再多留一点，否则小标题贴着状态栏
+                        .padding(top = 6.dp + (statusTop + 8.dp) * expand, bottom = bottomInset + 6.dp),
                     tab = agendaTab,
                     onTabChange = onAgendaTab,
-                    festivals = festivals,
-                    schedule = scheduleItems,
+                    schedule = scheduleFromDay,
+                    festivals = festivalsFromDay,
+                    maxRows = rowsWhenCovered,
                     onJump = onJumpTo,
                     onEditEvent = onEditEvent,
+                    // 列表装不下时，「还有 N 项」点一下就继续上推把日历整块盖掉 ——
+                    // 这是面板唯一不靠手势就能拿到更多行的地方
+                    onExpand = { if (canCover.value) settleTo(-2f, 0f) },
                 )
             }
         }
@@ -675,26 +738,6 @@ fun CalendarScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
         onSave = { vm.upsertEvent(it); editorVisible = false },
         onDelete = { id -> vm.deleteEvent(id); editorVisible = false },
     )
-
-    detailDate?.let { day ->
-        DayDetailDialog(
-            date = day,
-            homework = homeworkByDay[day].orEmpty(),
-            exams = examByDay[day].orEmpty(),
-            events = eventByDay[day].orEmpty(),
-            onDismiss = { detailDate = null },
-            onEditEvent = { ev ->
-                detailDate = null
-                editingEvent = ev
-                editorVisible = true
-            },
-            onAddEvent = {
-                detailDate = null
-                editingEvent = null
-                editorVisible = true
-            },
-        )
-    }
 }
 
 /**
@@ -952,67 +995,80 @@ private fun MarkChip(text: String, background: Color, textColor: Color) {
 }
 
 /**
- * 倒计时面板：上面分段控件，下面一列卡片。
+ * 倒计时面板：上面分段控件（日程 / 节日 · 节气），下面一张卡装列表。
+ *
+ * 这是原本那一版布局，两段各自成页签 —— 一条卡里只放一类东西，纵向预算只给一个列表，
+ * 节日和日程不会挤在一起抢同一块高度。
+ * 改的是内容起点：列表不再固定「未来 60 天」，而是**从选中日那天开始往后**，
+ * 点哪天两个页签就都跟着挪到那天 —— 选中日终于对页面主体有因果，而不只是格子上一个高亮。
  *
  * 它是**贴底**的一块：高度由外面按拖拽进度给（从「剩下多少」到「整页」），
- * 所以往上长的时候，已经显示的卡片原地不动，新的从上面露出来 —— 这就是「渐进渐出」的来源。
+ * 所以往上长的时候，已经显示的行原地不动，新的从下面露出来 —— 这就是「渐进渐出」的来源。
  */
 @Composable
 private fun AgendaPanel(
     modifier: Modifier,
     tab: Int,
     onTabChange: (Int) -> Unit,
-    festivals: List<AgendaItem>,
     schedule: List<AgendaItem>,
+    festivals: List<AgendaItem>,
+    maxRows: Int,
     onJump: (AgendaItem) -> Unit,
     onEditEvent: (Long) -> Unit,
+    onExpand: () -> Unit,
 ) {
     val colors = MochiTheme.colorScheme
     Column(modifier) {
         MochiSegmentedControl(
             selectedIndex = tab,
             onSelect = onTabChange,
-            items = listOf("节日 · 节气", "日程").toImmutableList(),
+            items = listOf("日程", "节日 · 节气").toImmutableList(),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
         Spacer(Modifier.height(8.dp))
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
-            val items = if (tab == 0) festivals else schedule
-            val rawFit = (maxHeight / AgendaRowPitch).toInt().coerceAtLeast(0)
-            val truncated = items.size > rawFit
-            // 截断时要给「还有 N 项」留出它自己的高度（不是一整行，否则会空一条带）
-            val fit = if (truncated) {
-                ((maxHeight - AgendaHintHeight) / AgendaRowPitch).toInt().coerceAtLeast(1)
-            } else {
-                rawFit
-            }
-            val visible = minOf(items.size, fit)
-            when {
-                visible == 0 -> {}
-                items.isEmpty() -> Text(
-                    if (tab == 0) "近期没有节日或节气" else "前后这段时间没有作业、考试或日程",
-                    Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                    color = colors.onSurfaceVariant,
-                    style = TextStyle(fontSize = 13.sp),
-                )
-                else -> Column(Modifier.fillMaxSize()) {
-                    // 一张分组卡装下所有行（和设置页同一套），行间用细分隔线
-                    GlassListCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                        Column(Modifier.fillMaxWidth()) {
-                            items.take(visible).forEachIndexed { index, item ->
-                                AgendaListRow(
-                                    item = item,
-                                    showDivider = index > 0,
-                                    onClick = { onJump(item) },
-                                    onLongClick = item.eventId?.let { id -> { onEditEvent(id) } },
-                                )
+            val items = if (tab == 0) schedule else festivals
+            // 上限 = 盖满那一屏放得下的行数；两段都按这个封顶，不再有「一直往下」的内容。
+            val cap = minOf(items.size, maxRows)
+            val fit = fitList(maxHeight, cap)
+            // 页签分开以后两段不会互抢高度，所以在当前高度里能放几行就放几行，
+            // 放不下的用「还有 N 项」说明（上限之内才计数，不承诺看不到的行）。
+            val visible = fit.visible
+            Column(Modifier.fillMaxSize()) {
+                if (items.isEmpty()) {
+                    PanelEmptyLine(
+                        if (tab == 0) "这之后没有作业、考试或日程" else "这之后没有节日或节气"
+                    )
+                } else {
+                    if (visible > 0) {
+                        GlassListCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                            Column(Modifier.fillMaxWidth()) {
+                                items.take(visible).forEachIndexed { index, item ->
+                                    AgendaListRow(
+                                        item = item,
+                                        showDivider = index > 0,
+                                        onClick = { onJump(item) },
+                                        onLongClick = if (tab == 0) {
+                                            item.eventId?.let { id -> { onEditEvent(id) } }
+                                        } else {
+                                            null
+                                        },
+                                        muted = tab != 0,
+                                    )
+                                }
                             }
                         }
                     }
-                    if (items.size > visible) {
+                    if (fit.hidden > 0) {
+                        // 可点：继续上推把日历整块盖掉，换到更大的高度再看好几行。
+                        // 面板里没有滚动手势（整屏拖拽归日历形变），这是当下唯一的"更多"入口。
                         Text(
-                            "还有 ${items.size - visible} 项",
-                            Modifier.padding(start = 24.dp, top = 6.dp),
+                            "还有 ${fit.hidden} 项",
+                            Modifier
+                                .padding(start = 24.dp, top = 6.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onExpand)
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
                             color = colors.onSurfaceVariant,
                             style = TextStyle(fontSize = 12.sp),
                         )
@@ -1023,9 +1079,36 @@ private fun AgendaPanel(
     }
 }
 
+@Composable
+private fun PanelEmptyLine(text: String) {
+    Text(
+        text,
+        Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        color = MochiTheme.colorScheme.onSurfaceVariant,
+        style = TextStyle(fontSize = 13.sp),
+    )
+}
+
+/** 列表能放几行、溢出几条。面板外面判「盖满档」和面板自己排版共用这一份。 */
+private class PanelFit(val visible: Int, val hidden: Int)
+
+private fun fitList(room: Dp, count: Int): PanelFit {
+    if (count == 0) return PanelFit(0, 0)
+    val raw = (room / AgendaRowPitch).toInt().coerceAtLeast(0)
+    if (count <= raw) return PanelFit(count, 0)
+    // 装不下时要给「还有 N 项」留出它自己的高度（不是一整行，否则会空一条带）
+    val fit = ((room - AgendaHintHeight) / AgendaRowPitch).toInt()
+        .coerceAtLeast(0)
+        .coerceAtMost(count)
+    return PanelFit(fit, count - fit)
+}
+
 /**
  * 倒计时列表里的一行：左边标题 + 日期，右边「N 天」。分组卡里的行，几何对齐设置页。
  * 长按（只有自定义日程有）进编辑。
+ *
+ * [muted] 给节日 / 节气那段用：右边的天数是灰色小字，不是倒计时大字 ——
+ * 它和「接下来」里那些要去做的事，一眼就能分开。
  */
 @Composable
 private fun AgendaListRow(
@@ -1033,6 +1116,7 @@ private fun AgendaListRow(
     showDivider: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    muted: Boolean = false,
 ) {
     val colors = MochiTheme.colorScheme
     Column(
@@ -1080,18 +1164,31 @@ private fun AgendaListRow(
                 )
             }
             Spacer(Modifier.width(10.dp))
+            // 「12天」拆成大字 + 小「天」；「今天」这种词不能拆 —— 拆了会变成大「今」配小「天」，
+            // 看着像对齐坏了。只有纯天数才走大字。
+            val dayPart = item.countdownText.removeSuffix("天")
+            val numeric = dayPart.toIntOrNull() != null
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    item.countdownText.removeSuffix("天"),
-                    color = if (item.isToday) colors.primary else colors.onSurface,
-                    style = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Light),
+                    if (numeric) dayPart else item.countdownText,
+                    color = when {
+                        muted -> colors.onSurfaceVariant
+                        item.isToday -> colors.primary
+                        else -> colors.onSurface
+                    },
+                    style = when {
+                        muted -> TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Normal)
+                        numeric -> TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Light)
+                        // 「今天」/「N 天前」这种是词，不是数，用小一号的强调字
+                        else -> TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    },
                 )
-                if (item.countdownText.endsWith("天")) {
+                if (numeric) {
                     Text(
                         "天",
                         Modifier.alignByBaseline(),
                         color = colors.onSurfaceVariant,
-                        style = TextStyle(fontSize = 12.sp),
+                        style = TextStyle(fontSize = if (muted) 11.sp else 12.sp),
                     )
                 }
             }
@@ -1119,111 +1216,6 @@ private fun chipColorsOf(text: String, light: Boolean): Pair<Color, Color> {
     }
 }
 
-// —— 某一天的详情 ——
-
-/**
- * 点某一天：列出这天的作业 / 考试 / 日程（一条一行），点日程进编辑，底部还能再加一条。
- * 日历格子太小写不下全部内容，这里才是「看具体信息 + 加东西」的入口。
- */
-@Composable
-private fun DayDetailDialog(
-    date: LocalDate,
-    homework: List<Homework>,
-    exams: List<Exam>,
-    events: List<ScheduleEvent>,
-    onDismiss: () -> Unit,
-    onEditEvent: (ScheduleEvent) -> Unit,
-    onAddEvent: () -> Unit,
-) {
-    val colors = MochiTheme.colorScheme
-    val lunar = remember(date) { lunarDetail(date) }
-    val actions = persistentListOf(
-        MochiDialogAction("关闭", MochiDialogActionRole.Cancel) { onDismiss() },
-        MochiDialogAction("添加日程", MochiDialogActionRole.Primary) { onAddEvent() },
-    )
-    MochiDialog(
-        true,
-        onDismiss,
-        "${date.monthValue}月${date.dayOfMonth}日 ${WeekUtils.dayName(date.dayOfWeek.value)}",
-        actions,
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            Text(
-                lunar.title,
-                color = colors.onSurfaceVariant,
-                style = TextStyle(fontSize = 12.sp),
-            )
-            Spacer(Modifier.height(6.dp))
-            if (homework.isEmpty() && exams.isEmpty() && events.isEmpty()) {
-                Text(
-                    "这天还没有安排",
-                    Modifier.padding(vertical = 8.dp),
-                    color = colors.onSurfaceVariant,
-                    style = TextStyle(fontSize = 13.sp),
-                )
-            }
-            homework.forEach {
-                DayDetailRow(colors.tertiary, it.title, "作业 · 截止 ${clockOf(it.dueAt)}")
-            }
-            exams.forEach {
-                DayDetailRow(
-                    colors.error,
-                    it.title,
-                    "考试" + it.startTime.takeIf { t -> t.isNotBlank() }?.let { t -> " · $t" }.orEmpty(),
-                )
-            }
-            events.forEach { ev ->
-                val whenText = if (ev.startTime.isBlank()) {
-                    "全天"
-                } else {
-                    ev.startTime + if (ev.endTime.isBlank()) "" else "–${ev.endTime}"
-                }
-                DayDetailRow(
-                    colors.secondary,
-                    ev.title,
-                    "日程 · $whenText",
-                    onClick = { onEditEvent(ev) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DayDetailRow(color: Color, title: String, trailing: String, onClick: (() -> Unit)? = null) {
-    val colors = MochiTheme.colorScheme
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .size(7.dp)
-                .clip(CircleShape)
-                .background(color),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            title,
-            Modifier.weight(1f),
-            color = colors.onSurface,
-            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            trailing,
-            color = colors.onSurfaceVariant,
-            style = TextStyle(fontSize = 11.sp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
 
 /** 毫秒 → "HH:mm"（作业截止时间这类只显示钟点）。 */
 private fun clockOf(millis: Long): String {
@@ -1277,7 +1269,7 @@ private fun EventEditorDialog(
         }
     }
 
-    MochiDialog(visible, onDismiss, if (editing == null) "新建日程" else "编辑日程", actions) {
+    MochiDialog(visible, onDismiss, if (editing == null) "新建日程" else "编辑日程", actions, dismissOnOutsideTap = true) {
         MochiTextField(draft.title, { draft = draft.copy(title = it) }, placeholder = "日程标题")
         Spacer(Modifier.padding(top = 10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {

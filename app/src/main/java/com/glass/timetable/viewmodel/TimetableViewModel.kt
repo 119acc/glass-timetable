@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class TimetableViewModel : ViewModel() {
@@ -105,8 +106,28 @@ class TimetableViewModel : ViewModel() {
         semester?.let { repo.observeReschedules(it.id) } ?: flowOf(emptyList())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val currentWeek: StateFlow<Int> = activeSemester.combine(periods) { sem, _ ->
-        sem?.let { WeekUtils.currentWeek(it.startDate, it.totalWeeks) } ?: 1
+    /**
+     * 「今天」的推进器：跨过零点时吐一次新时间戳。
+     *
+     * 以前 currentWeek 只在学期/作息变化时重算 —— 挂在后台过一夜再回来，
+     * 「第 N 周」还停在上周，统计页的课时、课表胶囊的高亮全都跟着错一周。
+     * 睡到明天 00:00:01 再醒，一天一次，不需要秒级轮询。
+     */
+    private val dayTick = MutableStateFlow(System.currentTimeMillis())
+
+    init {
+        viewModelScope.launch {
+            while (true) {
+                val now = System.currentTimeMillis()
+                val untilTomorrow = WeekUtils.startOfDay(now) + 86_400_000L + 1_000L - now
+                delay(untilTomorrow.coerceAtLeast(1_000L))
+                dayTick.value = System.currentTimeMillis()
+            }
+        }
+    }
+
+    val currentWeek: StateFlow<Int> = combine(activeSemester, periods, dayTick) { sem, _, now ->
+        sem?.let { WeekUtils.currentWeek(it.startDate, it.totalWeeks, now) } ?: 1
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 1)
 
     /**
@@ -169,6 +190,18 @@ class TimetableViewModel : ViewModel() {
         repo.cancelCourseWeek(course.semesterId, course.id, week)
         refreshReminders()
     }
+
+    /**
+     * 停课周段：一次写多条，但**只重排一次提醒**。
+     *
+     * `reschedule()` 会先 cancel 掉所有已存闹钟再把整学期重新排一遍，
+     * 停 8 周若每周调一次就是 8 轮全量重排（每轮都遍历所有课程 × 周次），既慢又白耗电。
+     */
+    fun cancelCourseWeeks(course: Course, weeks: Collection<Int>) = viewModelScope.launch {
+        if (weeks.isEmpty()) return@launch
+        repo.cancelCourseWeeks(course.semesterId, course.id, weeks)
+        refreshReminders()
+    }
     fun restoreCourseWeek(courseId: Long, week: Int) = viewModelScope.launch {
         repo.restoreCourseWeek(courseId, week)
         refreshReminders()
@@ -225,22 +258,7 @@ class TimetableViewModel : ViewModel() {
     }
 
     suspend fun exportBackup(): String = runCatching {
-        val snapshot = repo.snapshot()
-        val active = snapshot.semesters.firstOrNull { it.isActive } ?: snapshot.semesters.firstOrNull() ?: return ""
-        val courseNameById = snapshot.courses.associate { it.id to it.name }
-        val model = BackupModel(
-            semester = BackupModelMapper.run { active.toDto() },
-            semesters = snapshot.semesters.map { BackupModelMapper.run { it.toDto() } },
-            periods = snapshot.periods.map { BackupModelMapper.run { it.toDto() } },
-            courses = snapshot.courses.map { BackupModelMapper.run { it.toDto() } },
-            homework = snapshot.homework.map { BackupModelMapper.run { it.toDto(courseNameById[it.courseId]) } },
-            exams = snapshot.exams.map { BackupModelMapper.run { it.toDto(courseNameById[it.courseId]) } },
-            grades = snapshot.grades.map { BackupModelMapper.run { it.toDto() } },
-            cancellations = snapshot.cancellations.map { BackupModelMapper.run { it.toDto() } },
-            reschedules = snapshot.reschedules.map { BackupModelMapper.run { it.toDto() } },
-            events = snapshot.events.map { BackupModelMapper.run { it.toDto() } },
-        )
-        BackupModelMapper.encode(model)
+        repo.exportBackupJson()
     }.onFailure { Log.e("TimetableVM", "exportBackup failed", it) }.getOrDefault("")
 
     suspend fun exportCalendar(): String = runCatching {

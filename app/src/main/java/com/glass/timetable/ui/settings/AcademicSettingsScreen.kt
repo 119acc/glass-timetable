@@ -1,6 +1,7 @@
 package com.glass.timetable.ui.settings
 
 import com.glass.timetable.ui.components.GlassListCard
+import com.glass.timetable.ui.components.GlassSection
 import android.widget.Toast
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,7 +40,6 @@ import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
@@ -70,7 +70,7 @@ fun AcademicSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
         },
     ) {
         item {
-            MochiListSection(header = "学期", footer = "点击学期切换当前课表，点击右侧图标编辑") {
+            GlassSection(header = "学期", footer = "点击学期切换当前课表，点击右侧图标编辑") {
                 GlassListCard {
                     if (semesters.isEmpty()) MochiListRow("暂无学期")
                     semesters.forEach { semester ->
@@ -91,7 +91,7 @@ fun AcademicSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
             }
         }
         item {
-            MochiListSection(header = "作息节次", footer = "作息为全局设置，修改后会自动重排提醒") {
+            GlassSection(header = "作息节次", footer = "作息为全局设置，修改后会自动重排提醒") {
                 GlassListCard {
                     if (periods.isEmpty()) MochiListRow("暂无节次")
                     periods.forEach { period ->
@@ -176,7 +176,7 @@ private fun SemesterEditorDialog(
             onDelete(editing.id)
         }).toImmutableList()
     }
-    ui.feice.mochi.basic.MochiDialog(visible, onDismiss, if (editing == null) "新建学期" else "编辑学期", actions) {
+    ui.feice.mochi.basic.MochiDialog(visible, onDismiss, if (editing == null) "新建学期" else "编辑学期", actions, dismissOnOutsideTap = true) {
         MochiTextField(draft.name, { draft = draft.copy(name = it) }, placeholder = "例如：2026-2027 学年第二学期")
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -224,7 +224,7 @@ private fun PeriodEditorDialog(
             onDelete(editing.number)
         }).toImmutableList()
     }
-    ui.feice.mochi.basic.MochiDialog(visible, onDismiss, "第 $number 节", actions) {
+    ui.feice.mochi.basic.MochiDialog(visible, onDismiss, "第 $number 节", actions, dismissOnOutsideTap = true) {
         MochiTextField(draft.label, { draft = draft.copy(label = it) }, placeholder = "名称（选填）")
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth()) {

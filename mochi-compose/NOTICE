@@ -1,0 +1,29 @@
+Mochi Compose — 本项目内置的修改版
+==================================
+
+原始项目：Mochi Compose 0.3.0
+上游地址：https://github.com/feice11/mochi-compose
+许可证：Apache License 2.0（全文见同目录 LICENSE）
+
+本目录是上游 0.3.0 的源码副本，由 Glass Timetable 项目维护，按 Apache-2.0
+第 4(b) 条在此声明修改内容。上游版权归原作者所有。
+
+相对上游 0.3.0 的修改
+----------------------
+1. ui/feice/mochi/theme/MochiGlass.kt
+   - 新增 MochiGlassStyle.Clear 档位（清晰玻璃：不做背景模糊，只保留折射、
+     边光与细收边）。上游 0.3.0 只暴露 Regular(8pt) / Thick(16pt) 两档磨砂，
+     但着色器内部已有 clear 通道（uCapOn 取样夹紧、HighlightClear 高光矩阵、
+     clear 不参与滚动降采样），本修改只是把这条已有通道接上公开 API。
+   - 新增 MochiClearTuning 数据类与 glassEffect(..., clearTuning = ...) 参数，
+     用于把清晰档的折射强度、厚度、边光、色散、中心透镜、光源方向、按压涟漪
+     暴露为可调参数（真实设置的「液态玻璃实验室」页面使用）。
+2. ui/feice/mochi/effect/glass/（GlassMotion.kt、engine/LiquidNode.kt、
+   engine/GlassBody.kt、LiquidShaders.kt 等）
+   - 转场期间的取样策略：转场开头约 90ms 冻结取样窗口，之后按帧重采；
+     取样层先铺一层不透明底色再绘制（避免半透明取样被合成成纯黑块）；
+     删除上游原有的快照（toImageBitmap 烘焙）路径。
+   - 修正连续转场时保护窗口只在 0→1 通知、导致后一段开头几帧无保护的问题。
+3. 上述以外的文件与上游 0.3.0 保持一致，便于将来对回上游版本。
+
+如需上游原版，请直接使用 Maven 坐标 io.github.feice11:mochi-compose:0.3.0。

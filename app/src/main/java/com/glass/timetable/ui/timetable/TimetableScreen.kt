@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -46,6 +47,8 @@ import com.glass.timetable.ui.components.shareTimetableImage
 import com.glass.timetable.viewmodel.TimetableViewModel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
+import kotlin.math.abs
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
@@ -54,6 +57,7 @@ import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
+import ui.feice.mochi.utils.rememberMochiHaptics
 
 /** 周切换的滚动弹簧：默认的 pager 动画偏软，翻一周要 400ms 才停稳。 */
 private val WeekScrollSpec = spring<Float>(
@@ -94,12 +98,46 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
             pageCount = { totalWeeks.coerceAtLeast(1) },
         )
     }
-    // 学期 / 当前周加载完成后跳到本周；用户滑动只改变 pager，不会被反向重置。
-    LaunchedEffect(currentWeek, totalWeeks) {
+    // 学期 / 当前周加载完成后跳到本周；**只跳一次**。
+    //
+    // 之前是 LaunchedEffect(currentWeek, ...)：currentWeek 是按日期算出来的，跨过午夜它会自己变，
+    // 那一下就把正在看第 8 周的人硬拽回本周，而且是 scrollToPage 的硬跳、没有过渡。
+    // 现在只在 ready 翻转（数据第一次到位）或换学期时对齐一次，之后要回本周有胶囊上的「本周」按钮。
+    var alignedWeek by remember(semId, ready) { mutableStateOf(false) }
+    LaunchedEffect(ready, currentWeek, totalWeeks) {
+        if (!ready || alignedWeek) return@LaunchedEffect
         val target = (currentWeek - 1).coerceIn(0, totalWeeks.coerceAtLeast(1) - 1)
         pagerState.scrollToPage(target)
+        alignedWeek = true
     }
     val shownWeek = pagerState.currentPage + 1
+
+    // 吸附兜底：正常情况 Pager 自己会用 fling/snap 落位。但只要有子节点拦住了「抬起」那个事件，
+    // Pager 就永远收不到手势结束 —— 它会停在半页位置不动（手指抬起来也不动，只会看到两张周表各露一半）。
+    // 这里负责收拾这种残局：不在滚动、但偏移不是 0，就自己补一次吸附。正常手势不会触发（滚动结束时分母就是 0）。
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.isScrollInProgress to pagerState.currentPageOffsetFraction }
+            .collect { (scrolling, frac) ->
+                if (scrolling || abs(frac) < 0.02f) return@collect
+                // 先让 Pager 自己的落位动画跑完，别去抢它
+                delay(120L)
+                val rest = pagerState.currentPageOffsetFraction
+                if (!pagerState.isScrollInProgress && abs(rest) >= 0.02f) {
+                    val target = if (rest > 0f) pagerState.currentPage + 1 else pagerState.currentPage
+                    pagerState.animateScrollToPage(
+                        target.coerceIn(0, (pagerState.pageCount - 1).coerceAtLeast(0)),
+                        animationSpec = WeekScrollSpec,
+                    )
+                }
+            }
+    }
+
+    // 翻到新的一页、落稳时给一下 tick。用 settledPage 而不是 currentPage：
+    // 手指快速连滑时 currentPage 会连跳好几下，settledPage 只在真正停住的那次变一次。
+    val haptics = rememberMochiHaptics()
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.drop(1).collect { haptics.tick() }
+    }
 
     var editing by remember { mutableStateOf<Course?>(null) }
     var editorVisible by remember { mutableStateOf(false) }
@@ -204,6 +242,22 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
             } else if (semester == null) {
                 item { EmptyState("还没有学期，去设置里导入或新建吧") }
             } else {
+                // 「下一节课」只在看本周时有意义：翻到第 12 周还顶着今天的倒计时会误导。
+                // 放在周胶囊下面而不是最上面 —— 胶囊是页面锚点，位置不该被这条卡片顶下去。
+                // `semester` 是 by 委托的局部变量，编译器不给它做 smart cast，先落到普通 val 上。
+                val sem = semester
+                if (sem != null && shownWeek == currentWeek) {
+                    item {
+                        NextClassCard(
+                            semesterStart = sem.startDate,
+                            totalWeeks = sem.totalWeeks,
+                            courses = courses,
+                            periods = periods,
+                            cancellations = cancellations,
+                            reschedules = reschedules,
+                        )
+                    }
+                }
                 item {
                     Box(
                         Modifier.fillMaxWidth().drawWithContent {
@@ -358,6 +412,7 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
             visible = true,
             course = detailCourse,
             week = shownWeek,
+            totalWeeks = totalWeeks,
             timeText = if (periodsStart != null && periodsEnd != null) "$periodsStart - $periodsEnd" else null,
             classroomText = adjusted?.classroom?.ifBlank { null } ?: detailCourse.classroom.ifBlank { null },
             adjustedThisWeek = adjusted != null,
@@ -373,8 +428,8 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                 rescheduleVisible = true
                 detail = null
             },
-            onCancelWeek = {
-                vm.cancelCourseWeek(detailCourse, shownWeek)
+            onCancelWeeks = { weeks ->
+                vm.cancelCourseWeeks(detailCourse, weeks)
                 detail = null
             },
         )

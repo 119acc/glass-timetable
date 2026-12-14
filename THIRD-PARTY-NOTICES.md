@@ -10,7 +10,7 @@
 
 | 组件 | 版本 | 许可证 | 上游 |
 |---|---|---|---|
-| Mochi Compose (`io.github.feice11:mochi-compose`) | 0.3.0 | Apache-2.0 | https://github.com/feice11/mochi-compose |
+| Mochi Compose（源码内置，[mochi-compose/](mochi-compose/)） | 上游 0.3.0 + 本项目修改 | Apache-2.0 | https://github.com/feice11/mochi-compose |
 | Mochi Icons (`io.github.feice11:mochi-icons`) | 0.3.0 | Apache-2.0 | 同上（图标集见第 2 节） |
 | Capsule (`io.github.kyant0:capsule`) | 2.1.3 | Apache-2.0 | https://github.com/Kyant0/Capsule |
 | Backdrop (`io.github.kyant0:backdrop`) | 1.0.6 | Apache-2.0 | https://github.com/Kyant0/AndroidLiquidGlass |
@@ -25,6 +25,8 @@
 | JUnit 4（仅单元测试，不进 APK） | 4.13.2 | Eclipse Public License 1.0 | https://junit.org/junit4/ |
 
 说明：`mochi-compose` 内部拼接了 Kyant0 的 Capsule / AndroidLiquidGlass 与 Cresto 的 overscroll 弹簧实现，这些上游同为 Apache-2.0，随 Mochi 一起以 Apache-2.0 分发。
+
+**关于 `mochi-compose` 的修改（Apache-2.0 第 4 条声明）**：本仓库以源码形式内置 Mochi Compose 0.3.0（`mochi-compose/`），并相对上游做了两处修改：①新增 `MochiGlassStyle.Clear` 清晰玻璃档与 `MochiClearTuning` 可调参数（接上上游已有但未暴露的 clear 渲染通道，供「液态玻璃实验室」使用）；②转场取样策略（开头约 90ms 冻结取样、其后按帧重采；取样层先铺不透明底色；移除快照烘焙路径）。逐条改动与对应文件写在 [mochi-compose/NOTICE](mochi-compose/NOTICE)，许可证全文见 [mochi-compose/LICENSE](mochi-compose/LICENSE)。除此之外的文件与上游 0.3.0 一致，上游版权归 feice11 所有。
 
 **关于 `cn.6tail:lunar`（日历页的历法来源）**：本项目日历页的农历日期、二十四节气、传统节日（春节 / 除夕 / 端午 / 七夕 / 中秋 / 重阳 / 腊八 / 小年等），以及月历格子里那行小字，全部由这个库计算得出。它是纯 Java 实现、不依赖 Android、不联网、不内置年表，按天文历法推算，任意年份都能算（所以不需要每年更新节日表）。本项目只调用它的日期换算与命名接口（`Solar` / `Lunar`），没有修改其源码；库以 MIT 分发，版权归原作者 6tail 所有。
 

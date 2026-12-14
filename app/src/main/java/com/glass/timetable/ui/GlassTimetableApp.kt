@@ -32,6 +32,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import ui.feice.mochi.basic.MochiTabBar
+import ui.feice.mochi.basic.MochiTabBarSearch
 import ui.feice.mochi.basic.rememberMochiTabBarScrollBehavior
 import ui.feice.mochi.navigation.LocalMochiBottomBarInset
 import androidx.compose.runtime.getValue
@@ -48,7 +49,9 @@ import com.glass.timetable.ui.calendar.CalendarScreen
 import com.glass.timetable.ui.grades.GradesScreen
 import com.glass.timetable.ui.imports.JiaowuImportScreen
 import com.glass.timetable.ui.stats.StatsScreen
+import com.glass.timetable.ui.search.SearchScreen
 import com.glass.timetable.ui.tasks.TasksScreen
+import com.glass.timetable.ui.theme.BackgroundPreset
 import com.glass.timetable.ui.theme.GlassTimetableTheme
 import com.glass.timetable.ui.theme.LocalGlassStrength
 import com.glass.timetable.ui.theme.LocalWallpaperBackdrop
@@ -56,7 +59,12 @@ import com.glass.timetable.ui.theme.PageGlassScope
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
 import ui.feice.mochi.effect.glass.mochiBackdropSource
 import ui.feice.mochi.effect.glass.rememberMochiBackdrop
+import com.glass.timetable.ui.settings.AboutSettingsScreen
 import com.glass.timetable.ui.settings.AcademicSettingsScreen
+import com.glass.timetable.ui.settings.AppearanceSettingsScreen
+import com.glass.timetable.ui.settings.DataSettingsScreen
+import com.glass.timetable.ui.settings.GlassLabScreen
+import com.glass.timetable.ui.settings.ReminderSettingsScreen
 import com.glass.timetable.ui.settings.SettingsScreenHost
 import com.glass.timetable.ui.settings.StyleSettingsScreen
 import com.glass.timetable.ui.timetable.TimetableScreen
@@ -68,7 +76,9 @@ import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
 import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.basic.MochiTabBarDefaults
+import ui.feice.mochi.navigation.MochiNavDefaults
 import ui.feice.mochi.navigation.MochiNavHost
+import ui.feice.mochi.navigation.MochiNavigator
 import ui.feice.mochi.navigation.mochiHideWhenCovered
 import ui.feice.mochi.navigation.rememberMochiNavigator
 import ui.feice.mochi.theme.MochiTheme
@@ -143,9 +153,14 @@ private fun ModalPageEntrance(
     route: String,
     content: @Composable () -> Unit,
 ) {
-    // 主页（课表/日历/任务/统计的容器）不走模态，直接从 1 开始
-    val enter = remember { Animatable(if (route == "home") 1f else 0f) }
-    LaunchedEffect(Unit) {
+    // 主页（课表/日历/任务/统计的容器）不走模态，直接从 1 开始。
+    //
+    // key 带上 route：NavHost 为每个 route 各留一棵子树，正常情况下这个 remember 只会
+    // 初始化一次；但一旦某个槽位被复用（同一位置换了 route），不带 key 的 remember 会把
+    // 上一个页面的 1f 带过来 —— 新页于是**永远不播入场**，看着就是「直接出现」。
+    // 带上 key 后每个 route 各拿一份新的 Animatable，无论如何都会从 0 走一遍。
+    val enter = remember(route) { Animatable(if (route == "home") 1f else 0f) }
+    LaunchedEffect(route) {
         if (route == "home") return@LaunchedEffect
         withFrameNanos { }
         withFrameNanos { }
@@ -231,12 +246,16 @@ fun GlassTimetableApp() {
         ProvideMochiOverscroll {
             val nav = rememberMochiNavigator("home")
             val wallpaperImage by vm.settings.wallpaperImage.collectAsState()
-            val bgSolid by vm.settings.bgSolid.collectAsState()
+            val bgPresetIndex by vm.settings.bgPreset.collectAsState()
+            val bgPreset = BackgroundPreset.of(bgPresetIndex)
             // 壁纸解码与光斑相位提到这一层：转场时每一页都要在自己身上画一份**完全一样**的背景，
             // 解码结果和相位不共享的话，两份背景对不上，转场结束会「跳」一下。
             val bgImage = rememberBackgroundImage(wallpaperImage)
             val glassStrength = LocalGlassStrength.current
-            val bgPhase = rememberBackgroundPhase(animate = glassStrength <= 0f && !bgSolid)
+            // 只有「没开玻璃 + 柔光」才让光斑动：这层是玻璃的采样源，一动就要整窗重录
+            val bgPhase = rememberBackgroundPhase(
+                animate = glassStrength <= 0f && bgPreset == BackgroundPreset.Glow,
+            )
             // 全应用唯一的 backdrop：只录制背景层。页面里的玻璃卡片/课程块/浮层
             // 都通过 LocalMochiBackdrop 采样它，玻璃里才有真正被折射的背景内容。
             // 只录背景而不录页面内容，是为了避免「课程块折射自己」的递归和整页重录。
@@ -247,10 +266,12 @@ fun GlassTimetableApp() {
                     Modifier.fillMaxSize().mochiBackdropSource(backdrop),
                     image = bgImage,
                     phase = bgPhase,
-                    solid = bgSolid,
+                    preset = bgPreset,
                 )
                 // 转场信号只用于 PageBackdrop：转场期间每页自己铺一份背景（避免两页叠加），落位收起。
-                val transitioning = nav.isTransitioning
+                // 这里传的是 lambda 而不是读出来的 Boolean：在顶层读 nav.isTransitioning 会让整个
+                // GlassTimetableApp 在转场开始/结束各重组一次，连带 HomeTabs 和四个标签页全部跟着重组；
+                // 放进 PageBackdrop 里读，就只有那一层背景需要重组，页面的 lambda 身份不变，子树整棵跳过。
                 CompositionLocalProvider(
                     LocalMochiBackdrop provides backdrop,
                     // 单独记一份，让卡片/课程块可以「钉死」采样根层壁纸。
@@ -287,7 +308,7 @@ fun GlassTimetableApp() {
                         windowGlass = false,
                         // 侧推页底下默认会铺一层不透明 groupedBackground，把背景盖住。
                         // 全应用只允许 AnimatedBackground 一处画底，这里必须透明。
-                        spec = ui.feice.mochi.navigation.MochiNavDefaults.spec(
+                        spec = MochiNavDefaults.spec(
                             // 定长缓动，不用弹簧：弹簧再怎么调 visibilityThreshold，
                             // isRunning 尾巴仍拖到 400ms+，冻结被迫跟着拖 → 玻璃晚到。
                             // tween 到点精确结束：页面一落位，isTransitioning 立刻 false，
@@ -324,18 +345,11 @@ fun GlassTimetableApp() {
                         // 以前这里铺纯色，代价是转场期间整块背景从渐变变成纯色，落位后再淡回去，
                         // 看起来像「有东西盖上去又拿走」。画同一份背景就没有这个过渡。
                         PageBackdrop(
-                            transitioning = transitioning,
-                            // 绘制阶段再算，不参与重组：读 nav 的 backStack 放在 graphicsLayer 的
-                            // lambda 里是合法的（快照读），只会让那一层重绘，不会把整页重组一遍。
-                            // 「正在收尾的那页」已经从 backStack 里剔除（closing），所以用
-                            // 「不在栈里 = 我是正在退出的那页 = 我也是最上面那页」来认它。
-                            needsVeil = {
-                                val stack = nav.backStack
-                                route !in stack || stack.lastOrNull() == route
-                            },
+                            nav = nav,
+                            route = route,
                             image = bgImage,
                             phase = bgPhase,
-                            solid = bgSolid,
+                            preset = bgPreset,
                         ) {
                             ModalPageEntrance(route = route) {
                                 when (route) {
@@ -343,20 +357,38 @@ fun GlassTimetableApp() {
                                         vm,
                                         onOpenSettings = { nav.push("settings", from = NavModalSource) },
                                         onOpenGrades = { nav.push("grades", from = NavModalSource) },
+                                        onOpenSearch = { nav.push("search", from = NavModalSource) },
                                     )
                                     // 二级页没有底部标签栏，整页都包上：关掉顶栏按钮那档玻璃，
                                     // 免得每帧把整页正文录进离屏图层。
                                     else -> PageGlassScope {
                                         when (route) {
                                             "grades" -> GradesScreen(vm, onBack = { nav.pop() })
+                                            "search" -> SearchScreen(vm, onBack = { nav.pop() })
                                             "settings" -> SettingsScreenHost(
                                                 vm,
                                                 onBack = { nav.pop() },
                                                 onManageAcademic = { nav.push("academic", from = NavModalSource) },
-                                                onOpenJiaowu = { nav.push("jiaowu", from = NavModalSource) },
                                                 onOpenStyle = { nav.push("style", from = NavModalSource) },
+                                                onOpenAppearance = { nav.push("settings-appearance", from = NavModalSource) },
+                                                onOpenReminders = { nav.push("settings-reminders", from = NavModalSource) },
+                                                onOpenData = { nav.push("settings-data", from = NavModalSource) },
+                                                onOpenAbout = { nav.push("settings-about", from = NavModalSource) },
                                             )
+                                            "settings-appearance" -> AppearanceSettingsScreen(
+                                                vm,
+                                                onBack = { nav.pop() },
+                                                onOpenGlassLab = { nav.push("lab", from = NavModalSource) },
+                                            )
+                                            "settings-reminders" -> ReminderSettingsScreen(vm, onBack = { nav.pop() })
+                                            "settings-data" -> DataSettingsScreen(
+                                                vm,
+                                                onBack = { nav.pop() },
+                                                onOpenJiaowu = { nav.push("jiaowu", from = NavModalSource) },
+                                            )
+                                            "settings-about" -> AboutSettingsScreen(onBack = { nav.pop() })
                                             "style" -> StyleSettingsScreen(vm, onBack = { nav.pop() })
+                                            "lab" -> GlassLabScreen(vm, onBack = { nav.pop() })
                                             "academic" -> AcademicSettingsScreen(vm, onBack = { nav.pop() })
                                             "jiaowu" -> JiaowuImportScreen(vm, onBack = { nav.pop() })
                                             else -> Text("未找到页面")
@@ -373,7 +405,13 @@ fun GlassTimetableApp() {
 }
 
 @Composable
-private fun HomeTabs(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenGrades: () -> Unit) {
+private fun HomeTabs(
+    vm: TimetableViewModel,
+    onOpenSettings: () -> Unit,
+    onOpenGrades: () -> Unit,
+    onOpenSearch: () -> Unit,
+) {
+    val glassStrength = LocalGlassStrength.current
     val tabs = remember {
         persistentListOf(
             // 课表用网格、日历用带日期的日历：原来课表是 calendar、日历是 today，
@@ -405,12 +443,23 @@ private fun HomeTabs(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenG
     // 这里再补一下「选中 click」的话，一次切换会震两次，太吵。
     var barPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    // itemWidth 从默认 92dp 降到 76dp：4 个 Tab × 76 = 304，加上 TabBar 两侧 padding 在 360dp 宽屏里不会被压缩截断文字
-    val behavior = MochiTabBarDefaults.behavior(itemWidth = 76.dp)
+    // itemWidth 76 → 64：右边要并一颗独立的搜索圆钮（iOS 26 那条「搜索不是 tab」的做法）。
+    // 4 × 64 = 256，加圆钮 48 与间距，再收窄两侧 padding（24 → 12），360dp 宽的屏才放得下；
+    // 保持 76 会被系统压扁、截断标签。库的行为是「项少时整条按 itemWidth 变窄并居中」，
+    // 所以缩 itemWidth 是正路，不是硬塞。
+    val behavior = MochiTabBarDefaults.behavior(itemWidth = 64.dp)
     // 玻璃标签栏默认用中性灰选中块；改成主题色半透明高亮 + 主题色图标，和整体液态玻璃配色统一。
-    // container 压一层高不透明表面色：把玻璃采样到的底部灰蓝底色提亮，避免整条栏发脏灰。
+    // container 压在玻璃上面：磨砂档需要它把采样到的底部灰蓝提亮、避免发脏，所以给到 0.85；
+    // 清晰档给 0.35 —— 那一档整页都是通透的，栏再糊一块 0.85 的白就成唯一一块实心板了。
+    // 关闭液态玻璃那一档没有采样、也没有模糊，只剩这层白：0.35 在花壁纸上等于没底，字是浮着的，
+    // 所以要单独给一档更实的 0.72 —— 仍然能透出底色，但不是「看得见壁纸纹路」那种透。
+    val barContainerAlpha = when (glassStrength) {
+        0 -> 0.72f
+        1 -> 0.35f
+        else -> 0.85f
+    }
     val tabColors = MochiTabBarDefaults.colors(
-        container = MochiTheme.colorScheme.surface.copy(alpha = 0.85f),
+        container = MochiTheme.colorScheme.surface.copy(alpha = barContainerAlpha),
         indicator = MochiTheme.colorScheme.primary.copy(alpha = 0.22f),
         selectedContent = MochiTheme.colorScheme.primary,
         content = MochiTheme.colorScheme.onSurfaceVariant,
@@ -451,12 +500,21 @@ private fun HomeTabs(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenG
             behavior = behavior,
             scrollBehavior = scrollBehavior,
             onReselect = { scrollBehavior.expand() },
+            // 搜索是「右侧独立圆钮」，不是第五个标签：点了 push 一整页搜索，所以 active 永远是 false。
+            // 不做原地展开 —— 结果分五组，半个屏幕高的浮层既看不全，还要再套一层玻璃采样。
+            search = MochiTabBarSearch(
+                active = false,
+                onActiveChange = { if (it) onOpenSearch() },
+                query = "",
+                onQueryChange = {},
+                placeholder = "搜索",
+            ),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 // 量的是含留白的整块高度；收起时的位移不影响它，正文底部不跟着跳
                 .onSizeChanged { barPx = it.height }
                 .mochiHideWhenCovered()
-                .padding(horizontal = 24.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 12.dp),
         )
     }
 }
@@ -470,34 +528,68 @@ private fun HomeTabs(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenG
  * 这里不铺纯色，而是**再画一份同样的背景**：和根层那份共用同一个壁纸位图与光斑相位，
  * 逐像素一致，所以出现和撤掉都看不出接缝，也不会出现「先纯色、再回到动态背景」的跳变。
  *
- * 两条关键约束，都是为了别让转场本身变成卡顿源：
- * - **只有栈顶页真的需要这份底**：它的作用是让正在淡入的那一页自带一层不透底的背景，
- *   免得半透明时把下面那页的文字叠出来。被盖住的下层页铺这份底纯属白画 —— 底换成根层
- *   那份一模一样的图，肉眼没有任何区别。这里用 [needsVeil] 在**绘制阶段**判断（读 graphicsLayer
- *   的 lambda，不触发重组），不属于栈顶就把 alpha 给 0。
+ * 三条关键约束：
+ * - **只有「正被看到的那一层」需要这份底**。谁需要，取决于这一页在转场里的角色：
+ *   正在进来的新页要（它半透明，得挡住下面的页）；正在退出的那页也要（它在最上面）；
+ *   而被露出来的那页**不能要** —— 它铺了这份底，自己的内容就被自己的背景盖住，
+ *   退出动画放完那一刻再突然出现，就是「退出时渲染参差」。
  *   一屏背景是这个 App 里最贵的一笔（三团 340dp 径向渐变大圆 + 壁纸），
  *   转场时从「根层 + 两页」三份降到「根层 + 一页」两份。
- * - **不能用 animateFloatAsState 做淡出**：那样 `veil` 每帧都在组合里被读到，
- *   整个页面（连同里面的课表/列表）会被每帧重组一次。既然这份底和根层逐像素相同，
- *   出现和撤掉本来就看不出，直接按 `transitioning` 组合/不组合就行。
+ * - **这份底要反向补偿整页缩放**。没有来源的模态页，Mochi 是把整页图层按
+ *   `1 → 0.84`（关）/ `0.84 → 1`（开）缩放的，画在页面里的背景会跟着一起缩。
+ *   但玻璃采样的是钉在根层的那份壁纸（[LocalWallpaperBackdrop]），**不跟着缩** ——
+ *   背景缩了、折射没缩，两者在每一块玻璃的边上都差一点点，就是「参差」。
+ *   所以这里按同一个进度乘一个 `1/k` 抵消掉：缩放由外层吃掉，背景永远是屏幕对齐的，
+ *   只是被裁进那个正在变小/变大的圆角矩形里。
+ * - **判断放在组合期，缩放放在绘制期**：「要不要这份底」只跟 push/pop 有关，不是每帧变的量，
+ *   在组合里算一次就行（转场开始/结束各重组一次，和以前一样）；进度是每帧变的，
+ *   必须留在 graphicsLayer 的 lambda 里读，否则整页（连同课表/列表）每帧重组一次。
  */
 @Composable
 private fun PageBackdrop(
-    transitioning: Boolean,
-    needsVeil: () -> Boolean,
+    nav: MochiNavigator,
+    route: String,
     image: ImageBitmap?,
     phase: Float,
-    solid: Boolean,
+    preset: BackgroundPreset,
     content: @Composable () -> Unit,
 ) {
+    // 组合期判断：读的都是 push/pop 才变的量（栈内容、有没有页在退），不会每帧触发
+    val veil = if (nav.isTransitioning) {
+        val stack = nav.backStack
+        route !in stack || (stack.lastOrNull() == route && !nav.isClosing)
+    } else {
+        false
+    }
     Box(Modifier.fillMaxSize()) {
-        // 非转场期完全不组合，不占一分绘制成本
-        if (transitioning) {
+        // 非转场期、以及「被露出来」的那页完全不组合，不占一分绘制成本
+        if (veil) {
             AnimatedBackground(
-                Modifier.fillMaxSize().graphicsLayer { alpha = if (needsVeil()) 1f else 0f },
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        // 抵消外层的整页缩放 + 位移（见上面的说明）。
+                        // 用 Mochi 给的**真实矩形**而不是「按进度算」：返回手势拖到一半、
+                        // 转场中途掉头，这些情况下进度和实际缩放不是一条线性关系，
+                        // 只有几何自己知道最后画在哪。读它只会让这一层失效，不触发重组。
+                        val r = nav.screenRectOf(route)
+                        val w = size.width
+                        if (r != null && w > 0f && r.width > 0f) {
+                            val s = r.width / w
+                            if (s > 0.001f && s != 1f) {
+                                // 外层是「以左上角为原点缩放 + 平移到 rect.left/top」，
+                                // 这里反着来：先缩 1/s，再把左上角挪回屏幕原点
+                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                                scaleX = 1f / s
+                                scaleY = 1f / s
+                                translationX = -r.left / s
+                                translationY = -r.top / s
+                            }
+                        }
+                    },
                 image = image,
                 phase = phase,
-                solid = solid,
+                preset = preset,
             )
         }
         content()

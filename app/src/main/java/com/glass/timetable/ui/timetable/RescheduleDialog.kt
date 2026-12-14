@@ -59,6 +59,8 @@ fun RescheduleDialog(
         visible = visible,
         onDismissRequest = onDismiss,
         title = "本周调课 · 第 $week 周",
+        // 表单类弹窗：点外面关闭（内容超出可视区时按钮会被推到滚动区外面）
+        dismissOnOutsideTap = true,
         actions = persistentListOf<MochiDialogAction>(),
     ) {
         MochiDialogScrollContent(Modifier.heightIn(max = 460.dp)) {

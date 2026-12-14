@@ -40,6 +40,7 @@ import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiDialog
 import ui.feice.mochi.basic.MochiDialogAction
+import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiDialogScrollContent
 import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.MochiSegmentedControl
@@ -105,7 +106,30 @@ fun CourseEditorDialog(
         visible = visible,
         onDismissRequest = onDismiss,
         title = if (editing == null || editing.id == 0L) "新增课程" else "编辑课程",
-        actions = persistentListOf<MochiDialogAction>(),
+        // 点弹窗外的空白也关掉。iOS 的 alert 默认是「必须点按钮」，
+        // 但这是个长表单：一旦内容超出可视区（小屏、键盘弹起、字号放大），
+        // 底部按钮就跑到滚动区外面，用户会以为「这弹窗关不掉」，只能按返回键。
+        // 表单类弹窗点外面关闭是 Android 的惯例，配合下面固定底部的按钮，两条退路都在。
+        dismissOnOutsideTap = true,
+        // 动作区交给库的固定底栏，**不再画在滚动区末尾** —— 原来「保存 / 取消」跟着内容一起滚，
+        // 字段一多就被推出去，这次的「取消隐藏在下面」就是它。
+        // 两个动作时库会横排成一行（44dp），高度和原来差不多，但永远贴在卡片底部。
+        actions = persistentListOf(
+            MochiDialogAction(
+                label = "保存",
+                role = MochiDialogActionRole.Primary,
+                enabled = draft.name.isNotBlank(),
+                onClick = {
+                    haptics.confirm()
+                    onSave(draft.copy(endPeriod = draft.endPeriod.coerceAtLeast(draft.startPeriod)))
+                },
+            ),
+            MochiDialogAction(
+                label = "取消",
+                role = MochiDialogActionRole.Cancel,
+                onClick = { haptics.confirm() },
+            ),
+        ),
     ) {
         // 兜底滚动：小屏 + 键盘弹起时仍可滚，正常尺寸下内容一屏放得下（不会出现滚动条）
         MochiDialogScrollContent(Modifier.heightIn(max = 460.dp)) {
@@ -219,48 +243,32 @@ fun CourseEditorDialog(
                 placeholder = "备注（选填）",
             )
 
-            // 动作区自己画：库的 DialogButtons 是「按下 tick + 松开 confirm」双震，
-            // 而且每个动作各占一整行（四个动作就占 220dp，这才是弹窗过长的主因）。
-            // 现在保存独占一行，其余三个挤一行，每个点击只给一下「选中」震动。
-            Spacer(Modifier.height(10.dp))
-            MochiButton(
-                onClick = {
-                    haptics.confirm()
-                    onSave(draft.copy(endPeriod = draft.endPeriod.coerceAtLeast(draft.startPeriod)))
-                },
-                enabled = draft.name.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
-                minHeight = 44.dp,
-            ) { Text("保存") }
-
-            Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MochiButton(
-                    onClick = { haptics.confirm(); onDismiss() },
-                    style = MochiButtonStyle.Text,
-                    modifier = Modifier.weight(1f),
-                    minHeight = 34.dp,
-                ) { Text("取消", style = TextStyle(fontSize = 13.sp)) }
-                if (existing != null && onDuplicate != null) {
-                    MochiButton(
-                        onClick = { haptics.confirm(); onDuplicate(existing) },
-                        style = MochiButtonStyle.Text,
-                        modifier = Modifier.weight(1f),
-                        minHeight = 34.dp,
-                    ) { Text("复制", style = TextStyle(fontSize = 13.sp)) }
-                }
-                if (existing != null && onDelete != null) {
-                    MochiButton(
-                        onClick = { haptics.confirm(); onDelete(existing.id) },
-                        style = MochiButtonStyle.Text,
-                        modifier = Modifier.weight(1f),
-                        minHeight = 34.dp,
-                    ) {
-                        Text(
-                            "删除",
-                            color = MochiTheme.colorScheme.error,
-                            style = TextStyle(fontSize = 13.sp),
-                        )
+            // 「复制 / 删除」只在编辑已有课程时出现。这两个是**次要且危险**的动作，
+            // 留在滚动区末尾（要滑到底才看到）正好 —— 不跟「保存」抢底栏。
+            if (existing != null && (onDuplicate != null || onDelete != null)) {
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (onDuplicate != null) {
+                        MochiButton(
+                            onClick = { haptics.confirm(); onDuplicate(existing) },
+                            style = MochiButtonStyle.Text,
+                            modifier = Modifier.weight(1f),
+                            minHeight = 34.dp,
+                        ) { Text("复制", style = TextStyle(fontSize = 13.sp)) }
+                    }
+                    if (onDelete != null) {
+                        MochiButton(
+                            onClick = { haptics.confirm(); onDelete(existing.id) },
+                            style = MochiButtonStyle.Text,
+                            modifier = Modifier.weight(1f),
+                            minHeight = 34.dp,
+                        ) {
+                            Text(
+                                "删除",
+                                color = MochiTheme.colorScheme.error,
+                                style = TextStyle(fontSize = 13.sp),
+                            )
+                        }
                     }
                 }
             }

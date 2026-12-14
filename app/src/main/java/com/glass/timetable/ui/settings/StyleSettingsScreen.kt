@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import com.glass.timetable.data.GridStyle
 import com.glass.timetable.data.entity.Course
 import com.glass.timetable.ui.components.GlassListCard
+import com.glass.timetable.ui.components.GlassSection
 import com.glass.timetable.ui.components.StyleSliderRow
 import com.glass.timetable.ui.timetable.CourseBlockSurface
 import com.glass.timetable.viewmodel.TimetableViewModel
@@ -49,7 +50,6 @@ import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.picker.MochiColorWell
@@ -80,7 +80,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
     ) {
         // —— 实时预览 ——
         item {
-            MochiListSection(footer = "预览和课表用的是同一份绘制代码，改任何一项都即时生效") {
+            GlassSection(footer = "预览和课表用的是同一份绘制代码，改任何一项都即时生效") {
                 GlassListCard {
                     StylePreview(style = style, isDark = MochiTheme.colorScheme.isDark)
                 }
@@ -89,7 +89,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
 
         // —— 布局与页面 ——
         item {
-            MochiListSection(header = "课表页面", footer = "控制课表这一页显示什么：几天、从哪天开始、网格与文字。") {
+            GlassSection(header = "课表页面", footer = "控制课表这一页显示什么：几天、从哪天开始、网格与文字。") {
                 GlassListCard {
                     MochiListRow("显示天数", subtitle = if (style.showWeekends) "周一至周日" else "仅工作日")
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -151,7 +151,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
 
         // —— 网格尺寸 ——
         item {
-            MochiListSection(header = "网格尺寸") {
+            GlassSection(header = "网格尺寸") {
                 GlassListCard {
                     StyleSliderRow(
                         title = "节次高度",
@@ -183,7 +183,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
 
         // —— 课程块 ——
         item {
-            MochiListSection(header = "课程块", footer = "长按课程块抬起后可拖动改星期/节次，拖上下握把改起止节次") {
+            GlassSection(header = "课程块", footer = "长按课程块抬起后可拖动改星期/节次，拖上下握把改起止节次") {
                 GlassListCard {
                     MochiListRow("轮廓", subtitle = listOf("无边框", "实线", "虚线")[style.border.coerceIn(0, 2)])
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -276,7 +276,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
 
         // —— 课程配色 ——
         item {
-            MochiListSection(
+            GlassSection(
                 header = "课程配色",
                 footer = "只管课程块的颜色：12 组浅/深配色按课程分配，改一组会立刻影响引用它的所有课程。" +
                     "「设置 → 外观 → 主题色」管的是按钮和选中态的强调色，两者互不影响。",
@@ -347,7 +347,7 @@ fun StyleSettingsScreen(vm: TimetableViewModel, onBack: () -> Unit) {
 
         // —— 重置 ——
         item {
-            MochiListSection(footer = "只重置课表的排版与配色，不影响主题色、玻璃强度和背景。") {
+            GlassSection(footer = "只重置课表的排版与配色，不影响主题色、玻璃强度和背景。") {
                 GlassListCard {
                     MochiListButton("恢复默认课表外观", onClick = { resetConfirm = true })
                 }

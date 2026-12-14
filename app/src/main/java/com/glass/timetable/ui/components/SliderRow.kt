@@ -34,10 +34,9 @@ import ui.feice.mochi.theme.MochiTheme
 /**
  * 设置页滑杆。
  *
- * 不用 MochiListSliderRow 的原因：它只能拖动那个小拇指，且要求按在拇指上才开始，
- * 目标只有 20dp 左右，手指稍微偏一点就变成滚动页面 —— 实际用起来「很难拖」。
- * 这里整行 44dp 都是命中区：**按下即定位到该位置**，随后跟手拖动，
- * 每跳一格给一次触感，参数手感是「点哪跳哪」。
+ * 命中区整行 44dp，但**只有在拇指附近按下才响应**：按下不改值，拖动按「相对位移」改变，
+ * 松手才提交。之前是「按下即定位 + 点哪跳哪」，在设置这种纵向长页里，手指稍微落偏一点
+ * 就会把参数一把拽到另一头（比如清晰度、厚度），等于误触；现在落到轨道上是无效操作，值不会跳。
  */
 @Composable
 fun StyleSliderRow(
@@ -59,11 +58,18 @@ fun StyleSliderRow(
     val current by rememberUpdatedState(value)
     val onChange by rememberUpdatedState(onValueChange)
     val onFinished by rememberUpdatedState(onValueChangeFinished)
-    val snap = remember(valueRange, intervals) {
+    // steps <= 0 = 连续滑杆（和 Compose Slider 的语义一致）：
+    // 之前这里不分情况一律按 intervals 取整，steps 默认 0 时 intervals 是 1，
+    // 于是「连续」滑杆其实只有两端两个值，等于一个开关。
+    val snap = remember(valueRange, intervals, steps) {
         { raw: Float ->
-            val t = ((raw - valueRange.start) / span).coerceIn(0f, 1f)
-            val snapped = (t * intervals).roundToInt() / intervals.toFloat()
-            valueRange.start + snapped * span
+            if (steps <= 0) {
+                raw.coerceIn(valueRange.start, valueRange.endInclusive)
+            } else {
+                val t = ((raw - valueRange.start) / span).coerceIn(0f, 1f)
+                val snapped = (t * intervals).roundToInt() / intervals.toFloat()
+                valueRange.start + snapped * span
+            }
         }
     }
 
@@ -80,18 +86,34 @@ fun StyleSliderRow(
             Modifier
                 .fillMaxWidth()
                 .height(44.dp)
-                .pointerInput(valueRange, intervals) {
+                .pointerInput(valueRange, intervals, steps) {
                     val slop = viewConfiguration.touchSlop
+                    // 拇指半径 11dp，抓到 26dp 以内都算「抓住了」——比圆点大一圈，
+                    // 手指按上去不用对得特别准，但落在轨道其余位置上不会生效。
+                    val thumbR = 11.dp.toPx()
+                    val grabR = 26.dp.toPx()
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        var lastValue = current
+                        val trackLeft = thumbR
+                        val trackRight = size.width - thumbR
+                        val trackW = (trackRight - trackLeft).coerceAtLeast(1f)
+                        val startValue = current
+                        val startT = ((startValue - valueRange.start) / span).coerceIn(0f, 1f)
+                        val thumbX = trackLeft + trackW * startT
+                        // 没按在拇指上：原地返回，不消费事件，让页面照常滚动
+                        if (abs(down.position.x - thumbX) > grabR) return@awaitEachGesture
+
+                        var lastValue = startValue
                         var dragging = false
                         fun apply(x: Float) {
-                            val v = snap(valueRange.start + (x.coerceIn(0f, size.width.toFloat()) / size.width) * span)
+                            val v = snap(startValue + (x / trackW) * span)
                             if (v != lastValue) {
                                 lastValue = v
                                 onChange(v)
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                // 只有按档吸附的滑杆才震：连续滑杆每动一点都震，手会麻
+                                if (steps > 0) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
                             }
                         }
                         while (true) {
@@ -101,28 +123,23 @@ fun StyleSliderRow(
                             val dy = change.position.y - down.position.y
                             if (!dragging) {
                                 if (abs(dx) > slop && abs(dx) > abs(dy)) {
-                                    // 横向为主 → 开始拖滑杆
+                                    // 横向为主 → 开始拖滑杆（按相对位移走，不会一步跳到底）
                                     dragging = true
                                     change.consume()
-                                    apply(change.position.x)
+                                    apply(dx)
                                 } else if (abs(dy) > slop) {
                                     // 纵向为主 → 交给页面滚动，不抢
                                     break
                                 }
                             } else {
                                 change.consume()
-                                apply(change.position.x)
+                                apply(dx)
                             }
-                            if (!change.pressed) {
-                                // 没移动过就是一次点击：抬手时跳过去（点哪跳哪）
-                                if (!dragging) apply(change.position.x)
-                                break
-                            }
+                            if (!change.pressed) break
                         }
-                        if (dragging) {
-                            // 抬手后再落地：避免拖动中每一格都触发一次重活（比如重排闹钟）
-                            onFinished?.invoke()
-                        }
+                        // 抬手后再落地：避免拖动中每一格都触发一次重活（比如重排闹钟）。
+                        // 只是按了一下拇指（没拖动）就不提交，值也没变。
+                        if (dragging) onFinished?.invoke()
                     }
                 },
             contentAlignment = Alignment.CenterStart,

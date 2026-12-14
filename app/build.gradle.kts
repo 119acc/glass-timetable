@@ -107,7 +107,8 @@ dependencies {
     // Mochi Compose — iOS 26 style: liquid glass (AGSL), spring motion, G2 corners.
     // Stitches mature OSS modules: Kyant0/Capsule (G2 shapes), Kyant0/AndroidLiquidGlass
     // (backdrop capture), Cresto (overscroll spring), WebGL liquid shader recipe.
-    implementation("io.github.feice11:mochi-compose:0.3.0")
+    // 走仓库内置的 Mochi Compose 修改版（上游 0.3.0 + 补的 Clear 清晰玻璃样式），不再用 Maven 版。
+    implementation(project(":mochi-compose"))
     implementation("io.github.feice11:mochi-icons:0.3.0")
 
     // 农历 / 节气 / 传统节日（纯 Java，无 Android 依赖，仅用 java.util.Date）。

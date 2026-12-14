@@ -7,11 +7,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -19,11 +19,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -37,34 +34,41 @@ import kotlinx.coroutines.launch
  * 这两段时序在 Mochi 内部是常量，`MochiTabScaffold` 也没有暴露可调的 spec。
  *
  * 这里做的事：
- * - **交叉淡入 + 一点点「浮上来」**：出去的那页只淡（100ms），进来的那页淡入（200ms）的同时
- *   从 0.97 放大到 1、从下方 6dp 浮到位置（240ms）。同层页面不能用模态那种「从 0.84 缩进来」，
- *   那会读成「进入了下一层」；这里只有 3% 的缩放和 6dp 位移，观感是「内容就地刷新了一版」，
- *   层次没变、但一眼能看出页面换过。缩放和位移都走 graphicsLayer 整层变换，玻璃只画一次。
+ * - **纯交叉淡入淡出**：出去的那页淡出 120ms，进来的那页淡入 200ms。以前还叠了 3% 缩放、
+ *   4dp 上浮、16dp 横移，看着更「有层次」，但那是液态玻璃卡顿的直接来源：玻璃相对壁纸采样源
+ *   的位置每帧都在变，Mochi 的刚体运动复用（onGloballyPositioned 里相对位置不变就跳过重录）
+ *   只在 `GlassMotion.active` 时生效，而这套自绘标签切换没有走 MochiNavHost，库根本不知道在转场，
+ *   于是两页几十块玻璃每帧都重跑取样 → 金字塔 → 面色。改成只动 alpha 后，玻璃的位置一帧不变，
+ *   取样结果可以直接留在离屏纹理里，整段切换只有一次图层合成。
  * - **访问过的页留在组合里**（不清 state），切回来立刻是原样，不重新组合整页；
  * - 只有「正在过渡」的页才 place：不在场的页不绘制、不接触摸，也不会叠在上面挡住点击；
  * - 过渡一结束就从在场列表里摘掉，之后的每一帧都只有一页在画。
  */
 private const val TabFadeInMillis = 200
-private const val TabFadeOutMillis = 100
-private const val TabEnterMillis = 220
+/**
+ * 旧页退场的时长。
+ *
+ * 100 试过，交叉点太靠前：旧页已经透明了，新页才淡到一半，中间那几帧只剩一页半透明的画面 ——
+ * 如果新页是第一次切过去（首帧要建二十块玻璃的取样层，那一帧本身就慢），这段空白会把那一顿放大。
+ * 120 让旧页多盖住一点点，交叉发生在两页都有实体的区间里。
+ */
+private const val TabFadeOutMillis = 120
 
-/** 入场时的起始缩放：3% 就够被看见，再大就变成「弹出」了 */
-private const val TabEnterFromScale = 0.97f
-
-/** 入场的起始下沉量（dp）：和缩放同一个进度，一起走到 0 */
-private val TabEnterRise = 4.dp
-
-/** 入场时的水平起点（dp）：从左边那个标签切过来就从左侧进，反之从右侧进 */
-private val TabEnterShift = 16.dp
+/**
+ * 当前这一页是不是「用户真的切过来了」。
+ *
+ * 需要它是因为下面有**后台预热**：启动 500ms 后，没访问过的页会被提前组合一次（只组合 + 排版，
+ * 不进 onStage 所以不绘制）。于是页面里所有 `LaunchedEffect(Unit)` 的入场动画都会在预热那一刻
+ * 跑完 —— 用户真点过去时，看到的是动画的终态，也就是「这些图一动不动」。
+ * 统计页的柱子生长就是这么被吃掉的。
+ *
+ * 读它的组件应该用 `LaunchedEffect(active)` 驱动，并且 `active` 变 true 时把进度重置再播一遍。
+ */
+val LocalTabPageActive = compositionLocalOf { true }
 
 private class TabLayer(val key: Int, initial: Float = 0f) {
     /** 这一页此刻的显隐（0 = 完全退场，1 = 到位） */
     val vis = Animatable(initial)
-    /** 入场进度（0 = 刚切到这一页，1 = 缩放和位移都到位） */
-    val enter = Animatable(1f)
-    /** 入场时的水平起点（px，正 = 从右边来） */
-    var dx by mutableFloatStateOf(0f)
 }
 
 @Composable
@@ -81,29 +85,16 @@ fun TabPages(
     // 此刻要画 / 要触摸的页，顺序即层级（后面的盖在上面）
     val onStage = remember { mutableStateListOf(selected) }
     val currentSelected by rememberUpdatedState(selected)
-    // 入场方向取「上一个标签在左边还是右边」：往右切就从右边进来，往左切就从左边进来
-    var prevSelected by remember { mutableIntStateOf(selected) }
-    val shiftPx = with(LocalDensity.current) { TabEnterShift.toPx() }
 
     LaunchedEffect(selected) {
         val existing = layers.firstOrNull { it.key == selected }
         val target = existing ?: TabLayer(selected).also { layers.add(it) }
-        val from = prevSelected
-        prevSelected = selected
-        target.dx = when {
-            selected > from -> shiftPx
-            selected < from -> -shiftPx
-            else -> 0f
-        }
         if (selected !in onStage) onStage.add(selected) else {
             onStage.remove(selected)
             onStage.add(selected)
         }
         // 第一页已经是 1f（上面按初始值建的），不用再淡入一次 —— 启动时淡一次看起来像「开得慢」
         if (target.vis.value == 1f && target.vis.targetValue == 1f && onStage.size == 1) return@LaunchedEffect
-        // 目标页此刻还看不见（被淡出过），把入场进度按回起点不会闪；
-        // 手指连点导致切回一页时它可能还在半透明，那就直接从当前进度接着走，不跳。
-        if (target.vis.value < 0.05f) target.enter.snapTo(0f)
         coroutineScope {
             for (key in onStage.toList()) {
                 if (key == selected) continue
@@ -114,11 +105,6 @@ fun TabPages(
             }
             launch {
                 target.vis.animateTo(1f, tween(TabFadeInMillis, easing = FastOutSlowInEasing))
-            }
-            // 缩放 / 位移比淡入稍长：淡入 200ms 走完时，放大还差一点点才到位，
-            // 收尾那一下「落定感」就是靠这段尾巴，同长会显得同时停住、有点板。
-            launch {
-                target.enter.animateTo(1f, tween(TabEnterMillis, easing = FastOutSlowInEasing))
             }
         }
         // 中途又切走的话不收拾，交给接管的那一次 —— 那时 currentSelected 已经不是 selected
@@ -170,23 +156,18 @@ fun TabPages(
                     Box(
                         Modifier
                             .fillMaxSize()
+                            // 只动 alpha，不动位置/缩放：玻璃相对壁纸采样源的位置一帧不变，
+                            // Mochi 那套「相对位置没变就不重录」的复用才能命中。
+                            // 缩放/横移看着更花，但会让两页所有玻璃每帧重跑取样，液态玻璃下必卡。
                             .graphicsLayer {
-                                val v = layer.vis.value.coerceIn(0f, 1f)
-                                val e = layer.enter.value.coerceIn(0f, 1f)
-                                alpha = v
-                                // 每帧都赋值：停到 1 的那一帧要把缩放和位移写回原值，
-                                // 只在 e<1 时设的话，图层会留着上一帧的 0.999x 不还原
-                                val s = TabEnterFromScale + (1f - TabEnterFromScale) * e
-                                scaleX = s
-                                scaleY = s
-                                translationX = (1f - e) * layer.dx
-                                translationY = (1f - e) * TabEnterRise.toPx()
-                                // alpha < 1 时 Compose 本来就会开离屏层；这里只是把「到位」的那些帧
-                                // 明确成 Auto，省掉一层全屏离屏合成
-                                if (v < 0.999f || e < 0.999f) compositingStrategy = CompositingStrategy.Offscreen
+                                alpha = layer.vis.value.coerceIn(0f, 1f)
                             },
                     ) {
-                        holder.SaveableStateProvider(layer.key) { content(layer.key) }
+                        // 告诉页面「你是不是当前这一页」：预热组合出来的页是 false，
+                        // 用户真切过来才变 true（见 [LocalTabPageActive]）
+                        CompositionLocalProvider(LocalTabPageActive provides (layer.key == selected)) {
+                            holder.SaveableStateProvider(layer.key) { content(layer.key) }
+                        }
                     }
                 }
             }

@@ -1,6 +1,7 @@
 package com.glass.timetable.ui.timetable
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -26,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,10 +56,14 @@ import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.theme.MochiGlass
 import ui.feice.mochi.theme.MochiGlassStyle
 import ui.feice.mochi.theme.MochiTheme
+import com.glass.timetable.ui.theme.LocalClearTuning
 import com.glass.timetable.ui.theme.LocalGlassStrength
+import com.glass.timetable.ui.theme.glassStyleFor
 import com.glass.timetable.ui.theme.LocalWallpaperBackdrop
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import ui.feice.mochi.utils.rememberMochiHaptics
 
 /**
  * 周切换胶囊。
@@ -88,6 +94,11 @@ fun WeekSwitcher(
     val strength = LocalGlassStrength.current
     val pinned = LocalWallpaperBackdrop.current
     val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val mochiHaptics = rememberMochiHaptics()
+    // 已经到第一周 / 最后一周时，箭头不是「点了没反应」——胶囊朝撞的那个方向顶一下再弹回来，
+    // 配合一下 threshold 震动，等于告诉用户「这里到底了，不是没点上」
+    val nudge = remember { Animatable(0f) }
 
     // 按在胶囊上（包括按在箭头上）时整体被「捏」一下
     var pressed by remember { mutableStateOf(false) }
@@ -97,10 +108,18 @@ fun WeekSwitcher(
         label = "weekSquash",
     )
 
-    val material = remember(colors.primary) {
+    val tuning = LocalClearTuning.current
+    // keys 里必须有 colors.surface：fallback 取的就是它，而深色 / 浅色切换时
+    // primary 和 surface 是**一起**变的 —— 只记 primary 的话这条分支照样会重建，
+    // 记 surface 是为了让「只有 surface 变」的那种情况（换主题色时 surface 不变、
+    // 但深浅一翻就变）也不会留下一个浅色 fallback 的胶囊。
+    val material = remember(colors.primary, colors.surface, strength, tuning) {
         MochiGlass(
-            style = MochiGlassStyle.Thick,
-            tint = colors.primary.copy(alpha = 0.10f),
+            // 磨砂档里这颗胶囊要比卡片更实一点，压在课表格子上才看得清；
+            // 清晰档就跟着走 Clear，否则中间飘一块磨砂会跟整页割裂。
+            style = if (strength >= 2) MochiGlassStyle.Thick else glassStyleFor(strength),
+            tint = colors.primary.copy(alpha = if (strength >= 2) 0.10f else 0.06f),
+            clearTuning = tuning,
             adaptive = false,
             fallback = colors.surface.copy(alpha = 0.72f),
         )
@@ -114,6 +133,8 @@ fun WeekSwitcher(
             Modifier
                 .graphicsLayer {
                     val stretch = abs(offsetFraction()).coerceIn(0f, 1f)
+                    // 边界回弹：整颗胶囊（连同玻璃）横向顶一下。nudge 存的是 dp，图层要 px
+                    translationX = nudge.value.dp.toPx()
                     // 捏：横向收、纵向鼓；滑动时反过来，像被往两侧拉长
                     scaleX = 1f - 0.035f * squash + 0.030f * stretch
                     scaleY = 1f + 0.055f * squash - 0.020f * stretch
@@ -198,7 +219,21 @@ fun WeekSwitcher(
                 Modifier.fillMaxSize().padding(horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MochiIconButton(onClick = onPrev, style = MochiButtonStyle.Text, size = 40.dp) {
+                MochiIconButton(
+                    onClick = {
+                        if (shownWeek <= 1) {
+                            mochiHaptics.threshold()
+                            scope.launch {
+                                nudge.snapTo(BoundaryNudgeDp)
+                                nudge.animateTo(0f, spring(dampingRatio = 0.42f, stiffness = 700f))
+                            }
+                        } else {
+                            onPrev()
+                        }
+                    },
+                    style = MochiButtonStyle.Text,
+                    size = 40.dp,
+                ) {
                     MochiIonicon("chevron-back", tint = colors.primary)
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -221,7 +256,21 @@ fun WeekSwitcher(
                         ),
                     )
                 }
-                MochiIconButton(onClick = onNext, style = MochiButtonStyle.Text, size = 40.dp) {
+                MochiIconButton(
+                    onClick = {
+                        if (shownWeek >= totalWeeks) {
+                            mochiHaptics.threshold()
+                            scope.launch {
+                                nudge.snapTo(-BoundaryNudgeDp)
+                                nudge.animateTo(0f, spring(dampingRatio = 0.42f, stiffness = 700f))
+                            }
+                        } else {
+                            onNext()
+                        }
+                    },
+                    style = MochiButtonStyle.Text,
+                    size = 40.dp,
+                ) {
                     MochiIonicon("chevron-forward", tint = colors.primary)
                 }
             }
@@ -242,3 +291,11 @@ fun WeekSwitcher(
         }
     }
 }
+
+/**
+ * 撞到第一周 / 最后一周时胶囊顶出去的距离（dp）。
+ *
+ * 再大就成了「滑动」而不是「撞了一下」；低阻尼弹簧弹回来才有橡皮筋那种手感。
+ * 只动这一颗小胶囊，采样层是钉死的壁纸，200ms 的重录代价可以忽略。
+ */
+private const val BoundaryNudgeDp = 7f

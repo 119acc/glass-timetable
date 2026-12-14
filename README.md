@@ -8,20 +8,22 @@
 
 - 周课表网格，单双周 / 周次范围 / 额外周次，左右滑动切周，今日高亮
 - 长按拖动：拖整块改星期与节次，拖上下握把改起止节，冲突实时提示
-- 单周停课 / 单周调课，只影响当周，今日页、小组件、提醒同步
-- 液态玻璃：卡片实时采样壁纸，课程块有上缘折射高光与抬起辉光
+- 单周停课 / 单周调课，也能按周段批量停课，只影响对应周次，小组件、提醒同步
+- 液态玻璃：卡片实时采样壁纸，课程块有上缘折射高光与抬起辉光，可切「清晰 / 磨砂」两档
 - 课程块三行同字号（课名 / 地点 / 教师），地点再长也不省略
 - 12 组颜色池、尺寸、边框三态、对齐、背景图可调，改一项即时生效
-- 今日、作业 / 考试、统计与 GPA
-- 日历页：月历带农历、节气与传统节日，四档拉伸，左右滑动换月
+- 作业 / 考试（逾期作业单独分组）、统计与 GPA（标准 4.0 / 五分制 / 4.3 制）
+- 全局搜索：一次搜课程、作业、考试、日程、成绩
+- 课表页「下一节课」卡片：显示下一节是什么课、几点、还有多久
+- 日历页：月历带农历、节气与传统节日，「日程 / 节日 · 节气」两页签，点哪天都从那天开始
 - 自定义日程与倒计时：未来 60 天的节日、节气、作业、考试、日程
-- 备份恢复、CSV 导入、ICS 导出、课表导图片、兼容拾光 JSON、教务一键导入
+- 备份恢复（含每天自动备份，留最近 5 份）、CSV 导入、ICS 导出、课表导图片、兼容拾光 JSON、教务一键导入
 - 上课 / 作业 / 考试 / 日程四路独立提醒，各自设提前量，可发一条测试提醒；桌面小组件
 - 设置里手动「检查更新」，多源并发查询，不后台联网、不轮询
 
 ## 开源模块
 
-- [Mochi Compose](https://github.com/feice11/mochi-compose) 0.3.0 · Mochi Icons 0.3.0 — Apache-2.0（图标集为 Ionicons 8.1.0，MIT）
+- [Mochi Compose](https://github.com/feice11/mochi-compose) 0.3.0 — Apache-2.0。本仓库以源码内置其修改版（`mochi-compose/`，补「清晰玻璃」档与转场实时取样，改动见 `mochi-compose/NOTICE`）；Mochi Icons 0.3.0 仍走 Maven（图标集为 Ionicons 8.1.0，MIT）
 - [Capsule](https://github.com/Kyant0/Capsule) · [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) · Shapes — Apache-2.0（由 Mochi 拼接）
 - AndroidX Compose / Room / Glance / Lifecycle · kotlinx-serialization — Apache-2.0
 - [6tail Lunar](https://github.com/6tail/lunar-java) 1.7.9 — MIT，农历 / 节气 / 传统节日按天文历法实时推算，日历页的唯一来源
@@ -32,7 +34,7 @@
 
 ## 技术栈
 
-Kotlin 2.3 · Jetpack Compose（BOM 2025.04）+ [Mochi Compose](https://github.com/feice11/mochi-compose) 0.3.0 · Room 2.8 · Glance 1.2 · kotlinx-serialization · cn.6tail:lunar 1.7.9
+Kotlin 2.3 · Jetpack Compose（BOM 2025.04）+ 内置的 [Mochi Compose](https://github.com/feice11/mochi-compose) 修改版（0.3.0 基线）· Room 2.8 · Glance 1.2 · kotlinx-serialization · cn.6tail:lunar 1.7.9
 
 minSdk 26 / targetSdk 36
 
@@ -48,12 +50,12 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 打公开版本包（版本号用参数覆盖，见下）：
 
 ```bash
-./gradlew :app:assembleRelease -PversionNameOverride=1.3.0 -PversionCodeOverride=27
+./gradlew :app:assembleRelease -PversionNameOverride=1.4.0 -PversionCodeOverride=28
 ```
 
 ## 版本号
 
-公开版本（tag / Release）和源码默认的开发版本号分开计数，互不干扰：当前公开版 `v1.3.0`，源码默认 `1.10.3 / 26`。
+公开版本（tag / Release）和源码默认的开发版本号分开计数，互不干扰：当前公开版 `v1.4.0`，源码默认 `1.10.3 / 26`。
 
 用户看到的版本号只来自 Release 页；仓库里的 `1.10.x` 是开发过程中的计数，不对外。
 

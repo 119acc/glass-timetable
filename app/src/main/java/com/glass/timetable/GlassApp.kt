@@ -2,6 +2,7 @@ package com.glass.timetable
 
 import android.app.Application
 import com.glass.timetable.data.AppDatabase
+import com.glass.timetable.data.AutoBackup
 import com.glass.timetable.data.DefaultData
 import com.glass.timetable.data.SettingsManager
 import com.glass.timetable.data.TimetableRepository
@@ -55,6 +56,9 @@ class GlassApp : Application() {
         }
         // 每次启动都重排一次提醒（数据可能在别处变更、闹钟可能失效）。
         reminderScheduler.reschedule()
+        // 顺手做一次自动备份：内部按 24h 节流，一天最多写一份，保留最近 5 份。
+        // 放在 reschedule 之后，备份里的数据就是这一轮整理过的库。
+        AutoBackup.runIfDue(this@GlassApp) { repository.exportBackupJson() }
     }
 
     companion object {
