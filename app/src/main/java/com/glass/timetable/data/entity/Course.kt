@@ -36,11 +36,15 @@ data class Course(
 ) {
     val span: Int get() = (endPeriod - startPeriod + 1).coerceAtLeast(1)
 
+    /** 额外周次解析结果缓存：网格 / 统计 / 提醒都会反复调用 occursInWeek，避免每次 split 分配。 */
+    private val extraWeekSet: Set<Int> by lazy {
+        extraWeeks.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+    }
+
     fun occursInWeek(week: Int): Boolean {
-        if (week !in weekStart..weekEnd) {
-            val extras = extraWeeks.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
-            if (week !in extras) return false
-        }
+        // 额外周是强制生效的补充安排，绕过单双周与连续范围限制。
+        if (week in extraWeekSet) return true
+        if (week !in weekStart..weekEnd) return false
         return when (weekParity) {
             1 -> week % 2 == 1
             2 -> week % 2 == 0

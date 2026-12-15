@@ -83,6 +83,8 @@ fun StatsScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenGrades
     val homework by vm.homework.collectAsState()
     val exams by vm.exams.collectAsState()
     val grades by vm.grades.collectAsState()
+    val cancellations by vm.cancellations.collectAsState()
+    val reschedules by vm.reschedules.collectAsState()
     val currentWeek by vm.currentWeek.collectAsState()
     val semester by vm.activeSemester.collectAsState()
     val style by vm.settings.gridStyle.collectAsState()
@@ -93,9 +95,29 @@ fun StatsScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit, onOpenGrades
     val colors = MochiTheme.colorScheme
     val isDark = colors.isDark
 
-    val weekCourses = courses.filter { it.occursInWeek(currentWeek) }
+    // 口径对齐课表网格 / 下一节课卡片：扣掉本周停课的课，应用本周调课（星期 / 节次 / 教室）。
+    val canceledByWeek = remember(cancellations) {
+        cancellations.groupBy({ it.week }, { it.courseId }).mapValues { it.value.toSet() }
+    }
+    val resByWeek = remember(reschedules) { reschedules.groupBy { it.week } }
+    fun coursesOn(week: Int): List<Course> {
+        val canceled = canceledByWeek[week].orEmpty()
+        val resByCourse = resByWeek[week].orEmpty().associateBy { it.courseId }
+        return courses.filter { it.occursInWeek(week) && it.id !in canceled }
+            .map { base ->
+                val adjust = resByCourse[base.id]
+                if (adjust == null) base else base.copy(
+                    weekday = adjust.weekday,
+                    startPeriod = adjust.startPeriod,
+                    endPeriod = adjust.endPeriod,
+                    classroom = adjust.classroom.ifBlank { base.classroom },
+                )
+            }
+    }
+
+    val weekCourses = coursesOn(currentWeek)
     val weekHours = weekCourses.sumOf { it.span }
-    val lastWeekHours = courses.filter { it.occursInWeek(currentWeek - 1) }.sumOf { it.span }
+    val lastWeekHours = coursesOn(currentWeek - 1).sumOf { it.span }
     val distinctNames = courses.distinctBy { it.name }
     val totalCredits = distinctNames.sumOf { it.credits.toDouble() }
     val doneHw = homework.count { it.done }

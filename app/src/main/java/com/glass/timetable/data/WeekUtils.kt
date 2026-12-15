@@ -52,6 +52,30 @@ object WeekUtils {
         return h * 60 + m
     }
 
+    /**
+     * 日程起止校验（宽松）：每边可单独留空；两边都填了才要求结束晚于开始。
+     * 用于自定义日程 —— 允许只填开始或只填结束。
+     */
+    fun timeRangeValid(start: String, end: String): Boolean {
+        val s = parseTime(start.trim())
+        val e = parseTime(end.trim())
+        val startOk = start.isBlank() || s >= 0
+        val endOk = end.isBlank() || e >= 0
+        val orderOk = start.isBlank() || end.isBlank() || e > s
+        return startOk && endOk && orderOk
+    }
+
+    /**
+     * 考试起止校验（严格）：两边都留空算全天；否则必须两边都是合法 HH:mm，
+     * 且结束晚于开始。只填一边视为非法。
+     */
+    fun examTimeRangeValid(start: String, end: String): Boolean {
+        if (start.isBlank() && end.isBlank()) return true
+        val s = parseTime(start.trim())
+        val e = parseTime(end.trim())
+        return s >= 0 && e >= 0 && e > s
+    }
+
     fun nowMinutes(): Int {
         val c = Calendar.getInstance()
         return c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)

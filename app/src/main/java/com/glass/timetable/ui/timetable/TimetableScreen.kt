@@ -1,5 +1,6 @@
 package com.glass.timetable.ui.timetable
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
@@ -19,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
@@ -27,15 +30,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import android.widget.Toast
 import com.glass.timetable.data.CourseConflicts
@@ -47,7 +59,6 @@ import com.glass.timetable.ui.components.shareTimetableImage
 import com.glass.timetable.viewmodel.TimetableViewModel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.drop
 import kotlin.math.abs
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiButton
@@ -112,31 +123,26 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
     }
     val shownWeek = pagerState.currentPage + 1
 
-    // 吸附兜底：正常情况 Pager 自己会用 fling/snap 落位。但只要有子节点拦住了「抬起」那个事件，
-    // Pager 就永远收不到手势结束 —— 它会停在半页位置不动（手指抬起来也不动，只会看到两张周表各露一半）。
-    // 这里负责收拾这种残局：不在滚动、但偏移不是 0，就自己补一次吸附。正常手势不会触发（滚动结束时分母就是 0）。
-    LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.isScrollInProgress to pagerState.currentPageOffsetFraction }
-            .collect { (scrolling, frac) ->
-                if (scrolling || abs(frac) < 0.02f) return@collect
-                // 先让 Pager 自己的落位动画跑完，别去抢它
-                delay(120L)
-                val rest = pagerState.currentPageOffsetFraction
-                if (!pagerState.isScrollInProgress && abs(rest) >= 0.02f) {
-                    val target = if (rest > 0f) pagerState.currentPage + 1 else pagerState.currentPage
-                    pagerState.animateScrollToPage(
-                        target.coerceIn(0, (pagerState.pageCount - 1).coerceAtLeast(0)),
-                        animationSpec = WeekScrollSpec,
-                    )
-                }
-            }
-    }
-
-    // 翻到新的一页、落稳时给一下 tick。用 settledPage 而不是 currentPage：
-    // 手指快速连滑时 currentPage 会连跳好几下，settledPage 只在真正停住的那次变一次。
+    // 翻周落位后给一下确认触感。不挂 settledPage：它在手势结束、吸附动画还没跑完的窗口就可能翻值，
+    // 短脉冲已经结束、页面却还在滑，感觉像「还没划过去震就停了」。这里等三个条件同时成立：
+    // 滚动已停、偏移归 0、所在周真的变了；冷启动对齐本周那次程序化跳转不震。
     val haptics = rememberMochiHaptics()
+    var lastLandedPage by remember(pagerState) { mutableStateOf(pagerState.currentPage) }
+    var armed by remember(pagerState) { mutableStateOf(false) }
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage }.drop(1).collect { haptics.tick() }
+        snapshotFlow {
+            Triple(pagerState.isScrollInProgress, pagerState.currentPageOffsetFraction, pagerState.currentPage)
+        }.collect { (scrolling, frac, page) ->
+            if (scrolling) {
+                armed = true
+            } else if (armed && abs(frac) < 0.02f) {
+                if (page != lastLandedPage) {
+                    lastLandedPage = page
+                    haptics.confirm()
+                }
+                armed = false
+            }
+        }
     }
 
     var editing by remember { mutableStateOf<Course?>(null) }
@@ -246,16 +252,85 @@ fun TimetableScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
                 // 放在周胶囊下面而不是最上面 —— 胶囊是页面锚点，位置不该被这条卡片顶下去。
                 // `semester` 是 by 委托的局部变量，编译器不给它做 smart cast，先落到普通 val 上。
                 val sem = semester
-                if (sem != null && shownWeek == currentWeek) {
+                if (sem != null) {
+                    // 灵动岛式弹入/弹出：卡片 item 一直占着，显隐由「当前滑到的位置离本周多远」实时驱动，
+                    // 翻周拖拽过程中就跟着涨缩，不用等落位。高度从 0 涨到卡片自然高，下面课表整体下移；
+                    // 收起时整体上移。自然高度只在完全展开时采样，收起过程中冻结，避免矮约束反过来把
+                    // 量高压小形成反馈环。注意：LazyListScope 正文不是 @Composable，remember /
+                    // animateFloatAsState / LocalDensity 必须放进 item{} 的 @Composable lambda 里。
                     item {
-                        NextClassCard(
-                            semesterStart = sem.startDate,
-                            totalWeeks = sem.totalWeeks,
-                            courses = courses,
-                            periods = periods,
-                            cancellations = cancellations,
-                            reschedules = reschedules,
+                        val targetIndex = (currentWeek - 1).coerceIn(0, totalWeeks.coerceAtLeast(1) - 1)
+                        val currentPos = pagerState.currentPage + pagerState.currentPageOffsetFraction
+                        val liveP = (1f - abs(currentPos - targetIndex)).coerceIn(0f, 1f)
+                        var containerW by remember { mutableIntStateOf(0) }
+                        var naturalH by remember { mutableIntStateOf(0) }
+                        // 低阻尼弹簧：展开带一点过冲，像岛消息顶出来；刚度压住不拖泥带水。
+                        val cardP by animateFloatAsState(
+                            targetValue = liveP,
+                            animationSpec = spring(dampingRatio = 0.55f, stiffness = 320f),
+                            label = "nextCard",
                         )
+                        val density = LocalDensity.current
+                        val risePx = with(density) { 10.dp.toPx() }
+                        // 收起态对齐上面那颗周胶囊：172 宽、圆角 23 的窄胶囊；
+                        // 高度直接收到 0 —— 收起时不预留胶囊高 slot，课表才能回到默认位置。
+                        val pillW = 172.dp
+                        val pillH = 46.dp
+                        val expandedW = if (containerW > 0) with(density) { containerW.toDp() } else pillW
+                        val expandedH = if (naturalH > 0) with(density) { naturalH.toDp() } else pillH
+
+                        // 离屏松约束测量卡片自然高度：收起态的矮约束会反过来把量高压小，
+                        // 所以单独放一份到屏幕外量尺寸，避免形成测量反馈环。
+                        Box(
+                            Modifier.layout { measurable, constraints ->
+                                val loose = Constraints(maxWidth = constraints.maxWidth, maxHeight = Constraints.Infinity)
+                                val placeable = measurable.measure(loose)
+                                layout(0, 0) {
+                                    placeable.place(-10000, -10000)
+                                }
+                            },
+                        ) {
+                            Box(Modifier.onSizeChanged { naturalH = it.height }) {
+                                NextClassCard(
+                                    semesterStart = sem.startDate,
+                                    totalWeeks = sem.totalWeeks,
+                                    courses = courses,
+                                    periods = periods,
+                                    cancellations = cancellations,
+                                    reschedules = reschedules,
+                                )
+                            }
+                        }
+
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .onSizeChanged { containerW = it.width },
+                            contentAlignment = Alignment.TopCenter,
+                        ) {
+                            Box(
+                                Modifier
+                                    .width(lerp(pillW, expandedW, cardP))
+                                    .height(lerp(0.dp, expandedH, cardP))
+                                    .clip(RoundedCornerShape(lerp(23.dp, 18.dp, cardP)))
+                                    .alpha(cardP)
+                                    .graphicsLayer {
+                                        // 锚定顶边中点（对准周胶囊底边中点），只留一点点纵向回弹，
+                                        // 不靠横向缩放 —— 避免把卡片文字挤扁。
+                                        transformOrigin = TransformOrigin(0.5f, 0f)
+                                        translationY = (1f - cardP) * risePx
+                                    },
+                            ) {
+                                NextClassCard(
+                                    semesterStart = sem.startDate,
+                                    totalWeeks = sem.totalWeeks,
+                                    courses = courses,
+                                    periods = periods,
+                                    cancellations = cancellations,
+                                    reschedules = reschedules,
+                                )
+                            }
+                        }
                     }
                 }
                 item {

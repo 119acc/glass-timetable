@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.glass.timetable.data.WeekUtils
 import com.glass.timetable.data.entity.Exam
 import com.glass.timetable.data.entity.Homework
@@ -347,7 +348,7 @@ private fun ExamEditorDialog(
     }
     val actions = persistentListOf(
         MochiDialogAction("取消", MochiDialogActionRole.Cancel) { onDismiss() },
-        MochiDialogAction("保存", MochiDialogActionRole.Primary, enabled = draft.title.isNotBlank()) { onSave(draft) },
+        MochiDialogAction("保存", MochiDialogActionRole.Primary, enabled = draft.title.isNotBlank() && WeekUtils.examTimeRangeValid(draft.startTime, draft.endTime)) { onSave(draft) },
     ).let {
         if (editing != null && onDelete != null)
             (it + MochiDialogAction("删除", MochiDialogActionRole.Destructive) { onDelete(editing.id) }).toImmutableList()
@@ -370,7 +371,16 @@ private fun ExamEditorDialog(
             MochiTextField(draft.startTime, { draft = draft.copy(startTime = it) }, modifier = Modifier.weight(1f), placeholder = "09:00")
             MochiTextField(draft.endTime, { draft = draft.copy(endTime = it) }, modifier = Modifier.weight(1f), placeholder = "11:00")
         }
+        if (!WeekUtils.examTimeRangeValid(draft.startTime, draft.endTime)) {
+            Text(
+                "需填 HH:mm，且结束时间晚于开始",
+                color = MochiTheme.colorScheme.error,
+                style = androidx.compose.ui.text.TextStyle(fontSize = 12.sp),
+            )
+        }
         Spacer(Modifier.padding(top = 10.dp))
         MochiTextField(draft.note, { draft = draft.copy(note = it) }, placeholder = "备注（选填）", singleLine = false)
     }
 }
+
+

@@ -269,6 +269,8 @@ class TimetableViewModel : ViewModel() {
             courses = snapshot.courses.filter { it.semesterId == active.id },
             periods = snapshot.periods,
             exams = snapshot.exams,
+            cancellations = snapshot.cancellations.filter { it.semesterId == active.id },
+            reschedules = snapshot.reschedules.filter { it.semesterId == active.id },
         )
     }.onFailure { Log.e("TimetableVM", "exportCalendar failed", it) }.getOrDefault("")
 

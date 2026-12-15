@@ -86,7 +86,6 @@ import com.nlf.calendar.Solar
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -212,18 +211,33 @@ fun CalendarScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
     // 挂过午夜后「今天」高亮还停在昨天、倒计时和「未来 60 天」也整体偏一天。
     // 现在统一走 rememberToday（睡到零点 + 回前台校准），页内不再自己开 30 秒轮询。
     val today = rememberToday()
-    val thisMonth = remember { YearMonth.from(today) }
+    // 月份锚点跟着 today 走：一直挂着不重组，跨月那一夜锚点会停在旧月份。
+    val thisMonth = YearMonth.from(today)
     var selectedEpochDay by rememberSaveable { mutableLongStateOf(today.toEpochDay()) }
     val selectedDate = LocalDate.ofEpochDay(selectedEpochDay)
 
     val pagerState = rememberPagerState(initialPage = MONTHS_BACK) {
         MONTHS_BACK + MONTHS_FORWARD + 1
     }
-    // 翻月落位时给一下 tick。用 settledPage：手指一路连翻过去只在真正停住的那一页震一次，
-    // 不会像 currentPage 那样每越过一个月就震一下。
+    // 翻月落位后给一下确认触感。同样等「滚动停 + 偏移归 0 + 月份变了」再震，
+    // 不挂 settledPage，避免吸附动画还在跑时脉冲就已经结束。
     val haptics = rememberMochiHaptics()
+    var lastLandedPage by remember(pagerState) { mutableStateOf(pagerState.currentPage) }
+    var armed by remember(pagerState) { mutableStateOf(false) }
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage }.drop(1).collect { haptics.tick() }
+        snapshotFlow {
+            Triple(pagerState.isScrollInProgress, pagerState.currentPageOffsetFraction, pagerState.currentPage)
+        }.collect { (scrolling, frac, page) ->
+            if (scrolling) {
+                armed = true
+            } else if (armed && abs(frac) < 0.02f) {
+                if (page != lastLandedPage) {
+                    lastLandedPage = page
+                    haptics.confirm()
+                }
+                armed = false
+            }
+        }
     }
 
     fun monthOf(page: Int): YearMonth = thisMonth.plusMonths((page - MONTHS_BACK).toLong())
@@ -284,9 +298,9 @@ fun CalendarScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
     val homeworkByDay = remember(homework) {
         homework.filter { !it.done && it.dueAt > 0 }.groupBy { it.dueAt.toLocalDate() }
     }
-    val examByDay = remember(exams) { exams.groupBy { it.date.toLocalDate() } }
+    val examByDay = remember(exams) { exams.filter { it.date > 0 }.groupBy { it.date.toLocalDate() } }
     val eventByDay = remember(events) {
-        events.filter { it.date > 0 }.groupBy { it.date.toLocalDate() }
+        events.filter { !it.done && it.date > 0 }.groupBy { it.date.toLocalDate() }
     }
 
     val festivals = remember(today) { buildFestivals(today) }
@@ -296,11 +310,15 @@ fun CalendarScreen(vm: TimetableViewModel, onOpenSettings: () -> Unit) {
     // 面板恢复成「日程 / 节日 · 节气」两个页签（原来那一版布局），
     // 但两段列表的起点跟着选中的那一天走：点哪天，两个页签都从那天开始往后列。
     // 这就是「选中日实时变化」——它不该只是格子上一个高亮、也不该只在某一小段里生效。
+    // 列表起点跟着选中日走；倒计时也以选中日为基准重算，
+    // 否则点到未来某天，列表里还在显示「距今天还有几天」，对不上选中日。
     val scheduleFromDay = remember(scheduleItems, selectedEpochDay) {
         scheduleItems.filter { it.date >= selectedDate }
+            .map { it.copy(countdownText = countdown(ChronoUnit.DAYS.between(selectedDate, it.date))) }
     }
     val festivalsFromDay = remember(festivals, selectedEpochDay) {
         festivals.filter { it.date >= selectedDate }
+            .map { it.copy(countdownText = countdown(ChronoUnit.DAYS.between(selectedDate, it.date))) }
     }
     // 0 日程 / 1 节日 · 节气
     var agendaTab by rememberSaveable { mutableIntStateOf(0) }
@@ -1255,9 +1273,10 @@ private fun EventEditorDialog(
     val leadIndex = if (!draft.remindEnabled) 0
     else leadValues.indexOfFirst { it == draft.remindLead }.coerceAtLeast(1)
 
+    val timeValid = WeekUtils.timeRangeValid(draft.startTime, draft.endTime)
     val actions = persistentListOf(
         MochiDialogAction("取消", MochiDialogActionRole.Cancel) { onDismiss() },
-        MochiDialogAction("保存", MochiDialogActionRole.Primary, enabled = draft.title.isNotBlank()) {
+        MochiDialogAction("保存", MochiDialogActionRole.Primary, enabled = draft.title.isNotBlank() && timeValid) {
             onSave(draft)
         },
     ).let {
@@ -1296,8 +1315,8 @@ private fun EventEditorDialog(
         }
         Spacer(Modifier.padding(top = 4.dp))
         Text(
-            "时间留空 = 全天日程",
-            color = MochiTheme.colorScheme.onSurfaceVariant,
+            if (timeValid) "时间留空 = 全天日程" else "需填 HH:mm，且结束时间晚于开始",
+            color = if (timeValid) MochiTheme.colorScheme.onSurfaceVariant else MochiTheme.colorScheme.error,
             style = TextStyle(fontSize = 11.sp),
         )
         Spacer(Modifier.padding(top = 10.dp))
@@ -1323,6 +1342,7 @@ private fun EventEditorDialog(
         )
     }
 }
+
 
 // —— 网格几何 ——
 

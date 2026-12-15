@@ -61,7 +61,9 @@ object AutoBackup {
         SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date(file.lastModified()))
 
     fun sizeText(file: File): String {
-        val kb = file.length() / 1024
-        return if (kb >= 1024) "%.1f MB".format(kb / 1024.0) else "$kb KB"
+        val bytes = file.length()
+        if (bytes < 1024) return "$bytes B"
+        val kb = bytes / 1024.0
+        return if (kb >= 1024) "%.1f MB".format(kb / 1024.0) else "%.1f KB".format(kb)
     }
 }

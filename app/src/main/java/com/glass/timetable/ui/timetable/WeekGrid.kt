@@ -1,13 +1,14 @@
 package com.glass.timetable.ui.timetable
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,8 +43,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.layout.Layout
@@ -317,6 +321,40 @@ fun WeekGrid(
                     .weight(1f)
                     .height(style.cellHeight.dp * maxPeriod)
                     .onSizeChanged { gridWidth = it.width }
+                    // 点空格加课：不挂 per-cell clickable —— clickable 会消费 down，
+                    // 把内嵌 HorizontalPager 的横向拖拽一起挡掉（翻周卡住的根因）。
+                    // 这里改成根级手动 tap 检测：不 consume 任何事件，只有「没超 slop 的轻点」
+                    // 才回调；一旦位移超 slop 就放手，把手势让给 Pager 翻周。
+                    .pointerInput(dayCount, maxPeriod, blocks) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val slop = viewConfiguration.touchSlop
+                            var moved = false
+                            var up: PointerInputChange? = null
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!ch.pressed) { up = ch; break }
+                                if (kotlin.math.abs(ch.position.x - down.position.x) > slop ||
+                                    kotlin.math.abs(ch.position.y - down.position.y) > slop
+                                ) moved = true
+                            }
+                            if (moved) return@awaitEachGesture
+                            val u = up ?: return@awaitEachGesture
+                            val dw = size.width / dayCount.toFloat()
+                            val col = (u.position.x / dw).toInt().coerceIn(0, dayCount - 1)
+                            val period = (u.position.y / cellPx).toInt().coerceIn(1, maxPeriod)
+                            val occupied = blocks.any { b ->
+                                val bc = days.indexOf(b.day)
+                                if (bc < 0) return@any false
+                                val x0 = bc * dw
+                                val y0 = (b.start - 1) * cellPx
+                                u.position.x >= x0 && u.position.x <= x0 + dw &&
+                                    u.position.y >= y0 && u.position.y <= y0 + b.span * cellPx
+                            }
+                            if (!occupied) onCellClick(days[col], period)
+                        }
+                    }
                     .then(
                         if (style.gridLines) {
                             Modifier.drawBehind {
@@ -342,9 +380,7 @@ fun WeekGrid(
                         Row(Modifier.fillMaxWidth().height(style.cellHeight.dp)) {
                             days.forEach { wd ->
                                 Box(
-                                    Modifier.weight(1f).height(style.cellHeight.dp).clickable {
-                                        if (liftedId != null) resetDrag() else onCellClick(wd, p)
-                                    },
+                                    Modifier.weight(1f).height(style.cellHeight.dp)
                                 )
                             }
                         }
@@ -360,12 +396,25 @@ fun WeekGrid(
                         // 这里给 0，块的玻璃范围收窄一圈 —— 一屏十几块，省的是整屏的填充率。
                         CompositionLocalProvider(LocalMochiGlassShadow provides NoGlassShadowFade) {
                             blocks.forEach { block ->
+                                // 按课程 id 保留节点：翻周时同一门课的块不重建，入场动画不重放；
+                                // 只有新增的块（新 id）才走一遍淡入上浮。
+                                key(block.course.id) {
+                                    val enter = remember(block.course.id) { Animatable(0f) }
+                                    LaunchedEffect(block.course.id) {
+                                        enter.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+                                    }
                                 val lifted = liftedId == block.course.id
                                 val span = block.span
                                 val startTime = periodByNumber[block.start]?.startTime
                                 Box(
                                     Modifier
                                         .zIndex(if (lifted) 2f else 0f)
+                                        // 入场只动图层透明度 + 纵向位移，不改布局尺寸，
+                                        // 不会触发玻璃采样层重排。
+                                        .graphicsLayer {
+                                            alpha = enter.value
+                                            translationY = (1f - enter.value) * with(density) { 8.dp.toPx() }
+                                        }
                                         .padding(style.outerPad.dp)
                                         .then(
                                             if (lifted) {
@@ -504,8 +553,9 @@ fun WeekGrid(
                                         onCancel = { resetDrag() },
                                     )
                                 }
+                                }
+                                }
                             }
-                        }
                         }
                     },
                 ) { measurables, constraints ->

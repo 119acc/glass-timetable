@@ -1,6 +1,8 @@
 package com.glass.timetable.data
 
 import com.glass.timetable.data.entity.Course
+import com.glass.timetable.data.entity.CourseCancellation
+import com.glass.timetable.data.entity.CourseReschedule
 import com.glass.timetable.data.entity.Exam
 import com.glass.timetable.data.entity.Period
 import com.glass.timetable.data.entity.Semester
@@ -22,10 +24,12 @@ object IcsExporter {
         courses: List<Course>,
         periods: List<Period>,
         exams: List<Exam>,
+        cancellations: List<CourseCancellation> = emptyList(),
+        reschedules: List<CourseReschedule> = emptyList(),
     ): String {
         val stamp = synchronized(utcFormat) { utcFormat.format(Date()) }
         val events = buildString {
-            append(courseEvents(semester, courses, periods, stamp))
+            append(courseEvents(semester, courses, periods, cancellations, reschedules, stamp))
             append(examEvents(exams, stamp))
         }
         return buildString {
@@ -44,26 +48,40 @@ object IcsExporter {
         semester: Semester,
         courses: List<Course>,
         periods: List<Period>,
+        cancellations: List<CourseCancellation>,
+        reschedules: List<CourseReschedule>,
         stamp: String,
     ): String = buildString {
         val periodByNumber = periods.associateBy { it.number }
+        // 与课表网格 / 统计页同一口径：按周扣停课、应用当周调课。
+        val canceledWeeks = cancellations.groupBy({ it.courseId }, { it.week })
+            .mapValues { it.value.toSet() }
+        val resByCourse = reschedules.groupBy { it.courseId }
         for (course in courses) {
-            val startPeriod = periodByNumber[course.startPeriod] ?: continue
-            val endPeriod = periodByNumber[course.endPeriod] ?: startPeriod
-            val startMinute = WeekUtils.parseTime(startPeriod.startTime).takeIf { it >= 0 } ?: continue
-            val endMinute = WeekUtils.parseTime(endPeriod.endTime).takeIf { it >= 0 } ?: (startMinute + 45)
+            val canceled = canceledWeeks[course.id].orEmpty()
+            val resForCourse = resByCourse[course.id].orEmpty()
             val extraWeeks = course.extraWeeks.split(",").mapNotNull { it.trim().toIntOrNull() }
             val weeks = ((course.weekStart..course.weekEnd).toSet() + extraWeeks)
                 .filter { it in 1..semester.totalWeeks && course.occursInWeek(it) }
                 .sorted()
             for (week in weeks) {
-                val start = localDateTime(semester.startDate, week, course.weekday, startMinute)
-                var end = localDateTime(semester.startDate, week, course.weekday, endMinute)
+                if (week in canceled) continue
+                val adjust = resForCourse.firstOrNull { it.week == week }
+                val weekday = adjust?.weekday ?: course.weekday
+                val startPeriodNo = adjust?.startPeriod ?: course.startPeriod
+                val endPeriodNo = adjust?.endPeriod ?: course.endPeriod
+                val classroom = adjust?.classroom?.takeIf { it.isNotBlank() } ?: course.classroom
+                val startPeriod = periodByNumber[startPeriodNo] ?: continue
+                val endPeriod = periodByNumber[endPeriodNo] ?: startPeriod
+                val startMinute = WeekUtils.parseTime(startPeriod.startTime).takeIf { it >= 0 } ?: continue
+                val endMinute = WeekUtils.parseTime(endPeriod.endTime).takeIf { it >= 0 } ?: (startMinute + 45)
+                val start = localDateTime(semester.startDate, week, weekday, startMinute)
+                var end = localDateTime(semester.startDate, week, weekday, endMinute)
                 if (end <= start) end += 86_400_000L
                 append(event(
                     uid = "course-${course.id}-$week@glass-timetable",
                     summary = course.name,
-                    location = course.classroom,
+                    location = classroom,
                     description = listOf(course.teacher, course.note, course.weeksLabel())
                         .filter { it.isNotBlank() }.joinToString(" "),
                     dtStart = start,

@@ -1,6 +1,5 @@
 package com.glass.timetable.data
 
-import android.util.Log
 import androidx.room.withTransaction
 import com.glass.timetable.data.dao.CourseCancellationDao
 import com.glass.timetable.data.dao.CourseDao
@@ -21,8 +20,6 @@ import com.glass.timetable.data.entity.Period
 import com.glass.timetable.data.entity.ScheduleEvent
 import com.glass.timetable.data.entity.Semester
 import kotlinx.coroutines.flow.Flow
-
-private const val TAG = "TimetableRepo"
 
 data class TimetableSnapshot(
     val semesters: List<Semester>,
@@ -96,7 +93,6 @@ class TimetableRepository(
             semesterDao.clearActive()
             semesterDao.setActive(id)
         }
-        Log.d(TAG, "upsertSemester: id=$id name='${s.name}' active=${s.isActive}")
         id
     }
 
@@ -120,7 +116,6 @@ class TimetableRepository(
         cancellationDao.deleteByCourse(id)
         rescheduleDao.deleteByCourse(id)
         courseDao.deleteById(id)
-        Log.d(TAG, "deleteCourse: id=$id")
     }
 
     suspend fun replaceCourses(semesterId: Long, courses: List<Course>) = database.withTransaction {
@@ -155,6 +150,21 @@ class TimetableRepository(
     suspend fun upsertExam(e: Exam): Long =
         if (e.id == 0L) examDao.insert(e) else { examDao.update(e); e.id }
     suspend fun deleteExam(id: Long) = examDao.deleteById(id)
+
+    /**
+     * 静默归一历史考试时间：格式非法（非 HH:mm、结束不晚于开始、只填了一边）的
+     * 起止时间清空，按全天处理。启动时跑一次，脏数据不再被调度器回退成默认钟点。
+     */
+    suspend fun normalizeExamTimes() = database.withTransaction {
+        val bad = examDao.listAll().filter { !WeekUtils.examTimeRangeValid(it.startTime, it.endTime) }
+        bad.forEach { examDao.update(it.copy(startTime = "", endTime = "")) }
+    }
+
+    /** 同上：归一自定义日程的非法起止时间（非 HH:mm、结束不晚于开始），清空为全天。 */
+    suspend fun normalizeEventTimes() = database.withTransaction {
+        val bad = eventDao.listAll().filter { !WeekUtils.timeRangeValid(it.startTime, it.endTime) }
+        bad.forEach { eventDao.update(it.copy(startTime = "", endTime = "")) }
+    }
 
     suspend fun upsertGrade(g: Grade): Long =
         if (g.id == 0L) gradeDao.insert(g) else { gradeDao.update(g); g.id }
@@ -217,9 +227,7 @@ class TimetableRepository(
 
     /** 原子恢复全量备份，并将旧学期、课程 id 映射到恢复后的新 id。 */
     suspend fun restoreBackup(model: BackupModel) = database.withTransaction {
-        runCatching {
-            require(model.app == "glass-timetable" && model.version in 1..3) { "不支持的备份版本" }
-        }.onFailure { Log.e(TAG, "restoreBackup: 版本检查失败", it) }
+        require(model.app == "glass-timetable" && model.version in 1..3) { "不支持的备份版本" }
         val semesters = model.semesters.ifEmpty { listOf(model.semester) }
         require(semesters.isNotEmpty() && semesters.all {
             it.name.isNotBlank() && it.startDate > 0 && it.totalWeeks in 1..104
@@ -269,7 +277,9 @@ class TimetableRepository(
 
         val firstSemesterId = semesterIds.values.first()
         val courseIds = mutableMapOf<String, Long>()
-        val courseIdsByName = mutableMapOf<String, Long>()
+        // 同名课程列出全部 id：旧备份按课程名兜底关联时，只有唯一同名才能挂上，
+        // 重名歧义则留空（courseId 可空），避免错挂到第一条同名课。
+        val nameToIds = mutableMapOf<String, MutableList<Long>>()
         model.courses.forEach { dto ->
             val semesterId = if (dto.semesterKey.isBlank()) {
                 firstSemesterId
@@ -278,10 +288,11 @@ class TimetableRepository(
             }
             val id = courseDao.insert(BackupModelMapper.run { dto.toEntity(semesterId) })
             if (dto.key.isNotBlank()) courseIds[dto.key] = id
-            courseIdsByName.putIfAbsent(dto.name, id)
+            nameToIds.getOrPut(dto.name) { mutableListOf() }.add(id)
         }
         fun courseId(key: String?, legacyName: String?): Long? =
-            key?.let(courseIds::get) ?: legacyName?.let(courseIdsByName::get)
+            key?.let(courseIds::get)
+                ?: legacyName?.let { n -> nameToIds[n]?.takeIf { it.size == 1 }?.first() }
 
         homeworkDao.insertAll(model.homework.map {
             Homework(

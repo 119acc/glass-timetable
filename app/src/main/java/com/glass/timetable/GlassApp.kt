@@ -56,6 +56,10 @@ class GlassApp : Application() {
         }
         // 每次启动都重排一次提醒（数据可能在别处变更、闹钟可能失效）。
         reminderScheduler.reschedule()
+        // 归一历史考试时间里的脏数据（非法起止时间清空为全天）。
+        repository.normalizeExamTimes()
+        // 同上归一自定义日程的非法起止时间。
+        repository.normalizeEventTimes()
         // 顺手做一次自动备份：内部按 24h 节流，一天最多写一份，保留最近 5 份。
         // 放在 reschedule 之后，备份里的数据就是这一轮整理过的库。
         AutoBackup.runIfDue(this@GlassApp) { repository.exportBackupJson() }

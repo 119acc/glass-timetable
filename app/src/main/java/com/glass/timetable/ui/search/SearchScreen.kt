@@ -316,7 +316,7 @@ private fun buildGroups(
     // 同名课程的多个时间槽合成一条结果，省得「高数」搜出四条一模一样的行
     val courseHits = courses
         .filter { it.name.has() || it.teacher.has() || it.classroom.has() || it.note.has() }
-        .groupBy { it.id }
+        .groupBy { it.name }
         .values
         .map { slots ->
             val slot = slots.first()
